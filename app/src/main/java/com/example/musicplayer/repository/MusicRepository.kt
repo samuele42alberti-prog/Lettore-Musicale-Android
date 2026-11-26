@@ -304,10 +304,6 @@ class MusicRepository (
         return nuovaCanzoneId
     }
 
-    fun osservaCanzoni(): Flow<List<Canzone>> {
-        return canzoneDao.osserva()
-    }
-
     suspend fun eliminaCanzone(id: Long) {
         canzoneDao.elimina(id)
     }

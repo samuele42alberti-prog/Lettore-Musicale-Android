@@ -12,6 +12,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
+
+import java.io.File
 
 import android.net.Uri
 
@@ -32,6 +35,8 @@ fun MiniPlayer(
     onAvanti: () -> Unit,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -63,7 +68,7 @@ fun MiniPlayer(
 
         if(album?.percorsoCopertina != null) {
             AsyncImage(
-                model = Uri.parse(album.percorsoCopertina),
+                model = File(context.filesDir, album.percorsoCopertina),
                 contentDescription = "copertina album",
                 modifier = Modifier.size(50.dp)
             )

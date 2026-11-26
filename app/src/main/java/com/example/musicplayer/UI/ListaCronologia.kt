@@ -18,6 +18,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.ui.platform.LocalContext
+
+import java.io.File
 
 import java.time.LocalDate
 import java.util.Locale
@@ -42,6 +45,8 @@ fun ListaCronologia(
     onIndietroSchermata: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    
     IconButton(
         onClick = onIndietroSchermata,
         modifier = Modifier.size(40.dp)
@@ -93,7 +98,7 @@ fun ListaCronologia(
 
                     if(album?.percorsoCopertina != null) {
                         AsyncImage(
-                            model = Uri.parse(album?.percorsoCopertina),
+                            model = File(context.filesDir, album.percorsoCopertina),
                             contentDescription = "copertina album",
                             modifier = Modifier.size(57.dp)
                         )

@@ -18,6 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
+
+import java.io.File
 
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -43,6 +46,8 @@ fun ListaAlbum(
     onPosizioneListaAlbumChange: (Int, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+
     val lazyListState = rememberLazyListState(
         initialFirstVisibleItemIndex = posizioneListaAlbum,
         initialFirstVisibleItemScrollOffset = offsetListaAlbum
@@ -85,7 +90,7 @@ fun ListaAlbum(
             ) {
                 if(album.percorsoCopertina != null) {
                     AsyncImage(
-                        model = Uri.parse(album.percorsoCopertina),
+                        model = File(context.filesDir, album.percorsoCopertina),
                         contentDescription = "copertina album",
                         modifier = Modifier.size(80.dp)
                     )

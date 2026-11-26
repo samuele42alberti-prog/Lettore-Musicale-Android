@@ -18,6 +18,9 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
+
+import java.io.File
 
 import android.net.Uri
 
@@ -42,6 +45,8 @@ fun PlayerCompleto(
     onApriAlbum: () -> Unit,
     viewModel: MusicPlayerViewModel
 ) {
+    val context = LocalContext.current
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -80,7 +85,7 @@ fun PlayerCompleto(
 
         if(album?.percorsoCopertina != null) {
             AsyncImage(
-                model = Uri.parse(album.percorsoCopertina),
+                model = File(context.filesDir, album.percorsoCopertina),
                 contentDescription = "copertina album",
                 modifier = Modifier.size(300.dp)
             )

@@ -28,6 +28,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.platform.LocalContext
+
+import java.io.File
 
 import android.net.Uri
 
@@ -46,6 +49,7 @@ fun CanzoniScreen(
     onEliminaAlbum: () -> Unit,
     onApriArtista: (Artista) -> Unit
 ) {
+    val context = LocalContext.current
 
     val durataAlbum = viewModel.canzoniAlbum.value.sumOf { it.durata }
 
@@ -180,7 +184,7 @@ fun CanzoniScreen(
 
             if(album?.percorsoCopertina != null) {
                 AsyncImage(
-                    model = Uri.parse(album.percorsoCopertina),
+                    model = File(context.filesDir, album.percorsoCopertina),
                     contentDescription = "copertina album",
                     modifier = Modifier.size(150.dp)
                 )

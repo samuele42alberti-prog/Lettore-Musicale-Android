@@ -4,6 +4,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 
+import android.content.Context
+
 import android.net.Uri
 
 import java.io.File
@@ -12,7 +14,10 @@ import com.example.musicplayer.model.Canzone
 import com.example.musicplayer.model.Artista
 import com.example.musicplayer.model.Album
 
-class PlayerController(private val player: Player) {
+class PlayerController(
+    private val player: Player,
+    private val context: Context
+) {
 
     fun impostaCoda(
         artistiCanzoni: Map<Canzone, List<Artista>>,
@@ -50,12 +55,18 @@ class PlayerController(private val player: Player) {
     ): MediaItem {
         return MediaItem.Builder()
             .setMediaId(canzone.id.toString())
-            .setUri(canzone.percorsoFile)
+            .setUri(
+                Uri.fromFile(File(context.filesDir, canzone.percorsoFile))
+            )
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(canzone.titolo)
                     .setArtist("${artisti.joinToString(", ") { it.nome }} - ${canzone.metadatiArtista}")
-                    .setArtworkUri(album?.percorsoCopertina?.let { Uri.parse(it)})
+                    .setArtworkUri(
+                        album?.percorsoCopertina?.let { 
+                            Uri.fromFile(File(context.filesDir, it))
+                        }
+                    )
                     .build()
             )
             .build()

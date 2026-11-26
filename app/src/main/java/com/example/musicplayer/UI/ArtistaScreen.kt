@@ -29,6 +29,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.platform.LocalContext
+
+import java.io.File
 
 import android.net.Uri
 
@@ -49,6 +52,8 @@ import com.example.musicplayer.model.Artista
     onAlbumClick: (Album) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+
     var mostraConfermaEliminazione by remember { mutableStateOf(false) }
 
     if(mostraConfermaEliminazione) {
@@ -120,7 +125,7 @@ import com.example.musicplayer.model.Artista
 
         if(albumPiuRecente?.percorsoCopertina != null) {
             AsyncImage(
-                model = Uri.parse(albumPiuRecente.percorsoCopertina),
+                model = File(context.filesDir, albumPiuRecente.percorsoCopertina),
                 contentDescription = "Immagine artista",
                 modifier = Modifier
                     .size(200.dp)
@@ -232,7 +237,7 @@ import com.example.musicplayer.model.Artista
                 ) {
                     if(album.percorsoCopertina != null) {
                         AsyncImage(
-                            model = Uri.parse(album.percorsoCopertina),
+                            model = File(context.filesDir, album.percorsoCopertina),
                             contentDescription = "copertina album",
                             modifier = Modifier.size(100.dp)
                         )

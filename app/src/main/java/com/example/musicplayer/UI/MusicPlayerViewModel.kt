@@ -21,6 +21,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.example.musicplayer.database.MusicDatabase
 import com.example.musicplayer.repository.MusicRepository
 import com.example.musicplayer.model.*
+import com.example.musicplayer.download.YoutubeDownloadManager
 
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -37,6 +38,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+import java.io.File
 
 enum class SchermataPrincipale {
     LIBRERIA,
@@ -68,6 +70,15 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     private var ricercaArtistaJob: Job? = null
 
     private val mutexSalvataggio = Mutex()
+
+    private val downloadManager = YoutubeDownloadManager()
+
+    //DOWNLOAD
+    var downloadInCorso = mutableStateOf(false)
+        private set
+
+    var erroreDownload = mutableStateOf<String?>(null)
+        private set
 
     //SLIDER
     var trascinandoSlider = mutableStateOf(false)
@@ -103,7 +114,8 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     //IMPORTAZIONE ALBUM
     var importazioneInCorso = mutableStateOf(false)
     var listaMetadati = mutableStateOf<List<MetadatiCanzone>>(emptyList())
-    var copertinaImportata = mutableStateOf<Uri?>(null)
+    var copertinaOriginaleImportata = mutableStateOf<Uri?>(null)
+    var copertinaCopiaImportata = mutableStateOf<Uri?>(null)
     var albumProposto = mutableStateOf("")
     val tipoAlbum = mutableStateOf(TipoAlbum.ALBUM)
     var artistiSelezionati = mutableStateOf<List<Artista>>(emptyList())
@@ -221,7 +233,7 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
 
             riproducendo.value = mediaController?.isPlaying == true
 
-            playerController = PlayerController(mediaController!!)
+            playerController = PlayerController(mediaController!!, application)
 
             val numeroElementiCoda = playerController?.numeroElementiCoda()
 
@@ -242,6 +254,27 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         mediaController?.removeListener(playerListener)
         mediaController?.release()
         super.onCleared()
+    }
+
+    suspend fun scaricaAudio(url: String, cartellaOutput: File) {
+        if(downloadInCorso.value) return
+
+        viewModelScope.launch {
+            downloadInCorso.value = true
+            erroreDownload.value = null
+
+            try {
+                val risultato = downloadManager.scaricaAudio(url, cartellaOutput)
+                
+                if(risultato == null) {
+                    erroreDownload.value = "Download non riuscito"
+                }
+            } catch (e: Exception) {
+                erroreDownload.value = e.message ?: "Errore durante il download"
+            } finally {
+                downloadInCorso.value = false
+            }
+        }
     }
 
     suspend fun caricaStatoPlayer() {
@@ -1070,7 +1103,15 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
             uriCartella
         )
 
-        copertinaImportata.value = cartella?.let { GestoreCopertine.trovaCopertina(it) }
+        if(cartella != null) {
+            val percorsi = GestoreCopertine.trovaCopertina(cartella, getApplication())
+    
+
+            if(percorsi != null) {
+                copertinaOriginaleImportata.value = Uri.parse(percorsi.first)
+                copertinaCopiaImportata.value = Uri.parse(percorsi.second)
+            }
+        }
 
         listaMetadati.value = metadati
 
@@ -1133,7 +1174,7 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
                 albumProposto.value, 
                 artistiId, 
                 generiSelezionati.value, 
-                copertinaImportata.value?.toString(),
+                copertinaCopiaImportata.value?.toString(),
                 anno,
                 tipoAlbum.value
             )
@@ -1162,7 +1203,8 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         annoUscita.value = ""
         listaMetadati.value = emptyList()
         importazioneInCorso.value = false
-        copertinaImportata.value = null
+        copertinaOriginaleImportata.value = null
+        copertinaCopiaImportata.value = null
         titoloCanzoneImportata.value = ""
         erroreImportazione.value = null
     }

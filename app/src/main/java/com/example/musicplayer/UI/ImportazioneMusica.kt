@@ -3,8 +3,11 @@ package com.example.musicplayer.UI
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import android.provider.OpenableColumns
 
 import android.media.MediaMetadataRetriever
+
+import java.io.File
 
 import com.example.musicplayer.model.MetadatiCanzone
 
@@ -63,4 +66,49 @@ fun trovaFileAudio(
         }
         ?.sortedBy { it.name?.lowercase() }
         ?: emptyList()
+}
+
+fun copiaFileInPrivato(uri: Uri, context: Context): String {
+    val cartella = File(context.filesDir, "musica")
+
+    if(!cartella.exists() && !cartella.mkdirs()) {
+        throw IllegalStateException("Impossibile creare la cartella musicale")
+    }
+
+    val nomeOriginale = context.contentResolver.query(
+        uri,
+        arrayOf(OpenableColumns.DISPLAY_NAME),
+        null,
+        null,
+        null
+    )?.use { cursor ->
+        if(cursor.moveToFirst()) {
+            cursor.getString(0)
+        } else null
+    }
+
+    val estensione = nomeOriginale
+        ?.substringAfterLast('.', "")
+        ?.takeIf { it.isNotBlank() && it.length <= 10 }
+        ?.let { ".$it" }
+        ?: ""
+
+    val nomeFile = "${java.util.UUID.randomUUID()}$estensione"
+    val fileDestinazione = File(cartella, nomeFile)
+
+    try {
+        val input = context.contentResolver.openInputStream(uri)
+        ?: throw IllegalStateException("impossibile leggere il file audio")
+
+        input.use {
+            fileDestinazione.outputStream().use { output ->
+                it.copyTo(output)
+            }
+        }
+    } catch (e: Exception) {
+        fileDestinazione.delete()
+        throw e
+    }
+
+    return "musica/$nomeFile"
 }

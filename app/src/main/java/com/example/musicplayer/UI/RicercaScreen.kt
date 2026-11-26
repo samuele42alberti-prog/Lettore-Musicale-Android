@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.platform.LocalContext
+
+import java.io.File
 
 import android.net.Uri
 
@@ -40,6 +43,8 @@ fun RicercaScreen(
     onAlbumClick: (Album) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+
     val lazyListState = viewModel.lazyListStateRicerca
 
     Column(
@@ -100,7 +105,7 @@ fun RicercaScreen(
                     ) {
                         if(album.percorsoCopertina != null) {
                             AsyncImage(
-                                model = Uri.parse(album.percorsoCopertina),
+                                model = File(context.filesDir, album.percorsoCopertina),
                                 contentDescription = "copertina album",
                                 modifier = Modifier.size(50.dp)
                             )
@@ -161,7 +166,7 @@ fun RicercaScreen(
                     ) {
                         if(album.percorsoCopertina != null) {
                             AsyncImage(
-                                model = Uri.parse(album.percorsoCopertina),
+                                model = File(context.filesDir, album.percorsoCopertina),
                                 contentDescription = "copertina album",
                                 modifier = Modifier.size(50.dp)
                             )
@@ -231,7 +236,7 @@ fun RicercaScreen(
                     ) {
                         if(album?.percorsoCopertina != null) {
                             AsyncImage(
-                                model = Uri.parse(album.percorsoCopertina),
+                                model = File(context.filesDir, album.percorsoCopertina),
                                 contentDescription = "copertina album",
                                 modifier = Modifier.size(50.dp)
                             )

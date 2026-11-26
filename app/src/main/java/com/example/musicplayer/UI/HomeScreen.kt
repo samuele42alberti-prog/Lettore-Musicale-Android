@@ -527,7 +527,7 @@ fun HomeScreen(
                             nuovoGenere = viewModel.nuovoGenere.value,
                             generi = viewModel.generi.value,
                             generiSelezionati = viewModel.generiSelezionati.value,
-                            copertina = viewModel.copertinaImportata.value?.toString(),
+                            copertina = viewModel.copertinaOriginaleImportata.value?.toString(),
                             annoUscita = viewModel.annoUscita.value,
                             onGenereClick = { viewModel.cliccaGenere(it) },
                             onNuovoGenere = { viewModel.aggiungiGenere(it) },

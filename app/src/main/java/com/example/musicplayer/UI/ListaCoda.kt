@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.platform.LocalContext
+
+import java.io.File
 
 import android.net.Uri
 
@@ -55,6 +58,7 @@ fun ListaCoda(
     onCancellaDaCoda: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
 
     val lazyListState = rememberLazyListState()
 
@@ -248,7 +252,7 @@ fun ListaCoda(
                         
                     if (album?.percorsoCopertina != null) {
                         AsyncImage(
-                            model = Uri.parse(album.percorsoCopertina),
+                            model = File(context.filesDir, album.percorsoCopertina),
                             contentDescription = "Copertina",
                             modifier = Modifier.size(57.dp)
                         )

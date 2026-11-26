@@ -76,10 +76,15 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
                 flags
             )
 
-            val metadati = leggiMetaDati(uri, context)
+            val metadatiOriginali = leggiMetaDati(uri, context)
+
+            val percorsoPrivato = copiaFileInPrivato(uri, context)
+
+            val metadati = metadatiOriginali.copy(
+                percorsoFile = percorsoPrivato
+            )
 
             viewModel.impostaMetadatiFile(metadati)
-
             viewModel.importazioneInCorso.value = true
         }
     }
@@ -101,13 +106,16 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
                 val listaMetadati = mutableListOf<MetadatiCanzone>()
 
                 fileAudio.forEachIndexed { indice, canzone ->
-                    val metadati = leggiMetaDati(canzone.uri, context)
+                    val metadatiOriginali = leggiMetaDati(canzone.uri, context)
 
-                    val metadatiConTraccia = metadati.copy(
+                    val percorsoPrivato = copiaFileInPrivato(canzone.uri, context)
+
+                    val metadati = metadatiOriginali.copy(
+                        percorsoFile = percorsoPrivato,
                         numeroTraccia = indice + 1
                     )
 
-                    listaMetadati.add(metadatiConTraccia)
+                    listaMetadati.add(metadati)
                 }
 
                 viewModel.impostaMetadatiCartella(listaMetadati, uri)
