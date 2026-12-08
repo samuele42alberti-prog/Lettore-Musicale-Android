@@ -1,13 +1,14 @@
 package com.example.musicplayer.repository
 
 import com.example.musicplayer.database.*
-
 import com.example.musicplayer.model.*
+import com.example.musicplayer.backup.BloccoBackup
 
 import java.time.LocalDate
 import java.time.ZoneId
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.withLock
 
 import androidx.room.withTransaction
 
@@ -27,122 +28,163 @@ class MusicRepository (
 ) {
     //COLLEGAMENTI
 
-    suspend fun inserisciAlbumGenere(albumId: Long, genereId: Long) {
+    //INTERNA
+    private suspend fun inserisciAlbumGenere(albumId: Long, genereId: Long) {
         val nuovoAlbumGenere = AlbumGenere(albumId = albumId, genereId = genereId)
         albumGenereDao.inserisci(nuovoAlbumGenere)
     }
 
+    //INUTILIZZATA
     suspend fun inserisciAlbumArtista(albumId: Long, artistaId: Long) {
         val nuovoAlbumArtista = AlbumArtista(albumId = albumId, artistaId = artistaId)
         albumArtistaDao.inserisci(nuovoAlbumArtista)
     }
 
-    suspend fun eliminaAlbumArtista(albumId: Long) {
+    //INTERNA
+    private suspend fun eliminaAlbumArtista(albumId: Long) {
         albumArtistaDao.eliminaAlbum(albumId)
     }
 
-    suspend fun eliminaCanzoneArtista(canzoneId: Long) {
+    //INTERNA
+    private suspend fun eliminaCanzoneArtista(canzoneId: Long) {
         canzoneArtistaDao.eliminaCanzone(canzoneId)
     }
 
     //ARTISTA
 
+    //ESTERNA
     suspend fun inserisciArtista(nome: String): Long {
-        val artista = cercaArtistaPerNome(nome)
+        return BloccoBackup.mutex.withLock {
+            val artista = cercaArtistaPerNomeInterna(nome)
         
-        if(artista != null) {
-            return artista.id
+            if(artista != null) {
+                artista.id
+            } else {
+                val nuovoArtista = Artista(nome = nome)
+                artistaDao.inserisci(nuovoArtista)
+            }
         }
-
-        val nuovoArtista = Artista(nome = nome)
-        return artistaDao.inserisci(nuovoArtista)
     }
 
+    //ESTERNA
     fun osservaArtisti(): Flow<List<Artista>> {
         return artistaDao.osservaPerNome()
     }
 
+    //ESTERNA
     suspend fun cercaArtistaPerId(id: Long): Artista? {
-        return artistaDao.cercaPerId(id)
+        return BloccoBackup.mutex.withLock {
+            artistaDao.cercaPerId(id)
+        }
     }
 
-    suspend fun cercaArtistaPerNome(nome: String): Artista? {
+    //INTERNA
+    private suspend fun cercaArtistaPerNomeInterna(nome: String): Artista? {
         return artistaDao.cercaPerNome(nome)
     }
 
+    //ESTERNA
+    suspend fun cercaArtistaPerNomeEsterna(nome: String): Artista? {
+        return BloccoBackup.mutex.withLock {
+            artistaDao.cercaPerNome(nome)
+        }
+    }
+
+    //ESTERNA
     suspend fun cercaArtistiPerCanzoneId(canzoneId: Long): List<Artista> {
-        val artistiId = canzoneArtistaDao.trovaArtistiCanzone(canzoneId)
+        return BloccoBackup.mutex.withLock {
+            val artistiId = canzoneArtistaDao.trovaArtistiCanzone(canzoneId)
 
-        val artisti = mutableListOf<Artista>()
+            val artisti = mutableListOf<Artista>()
 
-        artistiId.forEach{ id ->
-            val artista = artistaDao.cercaPerId(id)?.let { artisti.add(it) }
+            artistiId.forEach{ id ->
+                val artista = artistaDao.cercaPerId(id)?.let { artisti.add(it) }
+            }
+            artisti
         }
-        return artisti
     }
 
+    //ESTERNA
     suspend fun cercaArtistiPerAlbumId(albumId: Long): List<Artista> {
-        val artistiId = albumArtistaDao.trovaArtistiAlbum(albumId)
+        return BloccoBackup.mutex.withLock {
+            val artistiId = albumArtistaDao.trovaArtistiAlbum(albumId)
 
-        val artisti = mutableListOf<Artista>()
+            val artisti = mutableListOf<Artista>()
 
-        artistiId.forEach{ id ->
-            val artista = artistaDao.cercaPerId(id)?.let { artisti.add(it) }
+            artistiId.forEach{ id ->
+                val artista = artistaDao.cercaPerId(id)?.let { artisti.add(it) }
+            }
+            artisti
         }
-        return artisti
     }
 
+    //ESTERNA
     suspend fun ricercaArtista(ricerca: String): List<Artista> {
-        return artistaDao.ricerca(ricerca)
+        return BloccoBackup.mutex.withLock {
+            artistaDao.ricerca(ricerca)
+        }
     }
 
+    //ESTERNA
     suspend fun modificaCampiArtista(
         nuovoNome: String,
         artistaId: Long
     ) {
-        artistaDao.modificaNome(nuovoNome, artistaId)
+        BloccoBackup.mutex.withLock {
+            artistaDao.modificaNome(nuovoNome, artistaId)
+        }
     }
 
+    //ESTERNA
     suspend fun eliminaArtista(id: Long) {
-        artistaDao.elimina(id)
+        BloccoBackup.mutex.withLock {
+            artistaDao.elimina(id)
+        }
     }
 
     //ALBUM
 
+    //ESTERNA
     fun osservaAlbumPerNome(): Flow<List<Album>> {
         return albumDao.osservaPerNome()
     }
 
+    //ESTERNA
     fun osservaAlbumPerData(): Flow<List<Album>> {
         return albumDao.osservaPerData()
     }
 
-    suspend fun eliminaAlbum(id: Long) {
+    //INTERNA
+    private suspend fun eliminaAlbum(id: Long) {
         albumDao.elimina(id)
     }
 
+    //ESTERNA
     suspend fun eliminaAlbumCompleto(id: Long): Boolean {
-        return try {
-            database.withTransaction {
-                val canzoni = trovaCanzoniAlbum(id)
+        return BloccoBackup.mutex.withLock {
+            try {
+                database.withTransaction {
+                    val canzoni = trovaCanzoniAlbumInterna(id)
 
-                canzoni.forEach{ canzone ->
-                    eliminaAscolto(canzone.id)
-                    eliminaCanzoneArtista(canzone.id)
-                    eliminaCanzone(canzone.id)
+                    canzoni.forEach{ canzone ->
+                        eliminaAscolto(canzone.id)
+                        eliminaCanzoneArtista(canzone.id)
+                        eliminaCanzone(canzone.id)
+                    }
+
+                    eliminaAlbumArtista(id)
+                    eliminaAlbum(id)
                 }
 
-                eliminaAlbumArtista(id)
-                eliminaAlbum(id)
-            }
-
-            true
-        } catch( e: Exception) {
-            false
-        } 
+                true
+            } catch( e: Exception) {
+                false
+            } 
+        }
     }
 
-    suspend fun inserisciAlbum(
+    //INTERNA
+    private suspend fun inserisciAlbum(
         titolo: String, 
         artistiId: List<Long>, 
         copertinaImportata: String?,
@@ -167,21 +209,28 @@ class MusicRepository (
         nuovoAlbumId
     }
 
+    //ESTERNA
     suspend fun trovaAlbumArtistaPerAnno(artista: Artista): List<Long> {
-        return albumArtistaDao.trovaAlbumArtistaPerAnno(artista.id)
+        return BloccoBackup.mutex.withLock {
+            albumArtistaDao.trovaAlbumArtistaPerAnno(artista.id)
+        }
     }
 
+    //ESTERNA
     suspend fun controllaEsistenzaAlbum(
         titolo: String, 
         artistiId: List<Long>, 
         tipoAlbum: TipoAlbum,
         albumDaEscludere: Long?
     ): Boolean {
-        val album = albumDao.cercaPerNomeEArtisti(titolo, artistiId, artistiId.size, tipoAlbum)
+        return BloccoBackup.mutex.withLock {
+            val album = albumDao.cercaPerNomeEArtisti(titolo, artistiId, artistiId.size, tipoAlbum)
 
-        return album != null && album.id != albumDaEscludere
+            album != null && album.id != albumDaEscludere
+        }
     }
 
+    //ESTERNA
     suspend fun modificaCampiAlbum(
         nuovoTitolo: String, 
         nuoviArtisti: List<Artista>, 
@@ -189,19 +238,22 @@ class MusicRepository (
         canzoniAlbum: List<Canzone>,
         albumId: Long
     ) {
-        database.withTransaction{
-            albumDao.modificaTitolo(nuovoTitolo, albumId)
-            albumDao.modificaAnno(nuovoAnno, albumId)
+        BloccoBackup.mutex.withLock {
+            database.withTransaction{
+                albumDao.modificaTitolo(nuovoTitolo, albumId)
+                albumDao.modificaAnno(nuovoAnno, albumId)
 
-            sostituisciArtistiAlbum(nuoviArtisti, albumId)
+                sostituisciArtistiAlbum(nuoviArtisti, albumId)
 
-            canzoniAlbum.forEach{ canzone ->
-                sostituisciArtistiCanzone(nuoviArtisti, canzone.id)
+                canzoniAlbum.forEach{ canzone ->
+                    sostituisciArtistiCanzone(nuoviArtisti, canzone.id)
+                }
             }
         }
     }
 
-    suspend fun sostituisciArtistiAlbum(nuoviArtisti: List<Artista>, albumId: Long) {
+    //INTERNA
+    private suspend fun sostituisciArtistiAlbum(nuoviArtisti: List<Artista>, albumId: Long) {
         albumArtistaDao.eliminaAlbum(albumId)
 
         nuoviArtisti.forEach{ artista ->
@@ -214,63 +266,85 @@ class MusicRepository (
         }
     }
 
+    //ESTERNA
     suspend fun cercaAlbumPerId(id: Long): Album? {
-        return albumDao.cercaPerId(id)
+        return BloccoBackup.mutex.withLock {
+            albumDao.cercaPerId(id)
+        }
     }
 
-    suspend fun trovaCanzoniAlbum(id: Long): List<Canzone> {
+    //INTERNA
+    private suspend fun trovaCanzoniAlbumInterna(id: Long): List<Canzone> {
         return albumDao.trovaCanzoniAlbum(id)
     }
 
+    //ESTERNA
+    suspend fun trovaCanzoniAlbumEsterna(id: Long): List<Canzone> {
+        return BloccoBackup.mutex.withLock {
+            albumDao.trovaCanzoniAlbum(id)
+        }
+    }
+
+    //ESTERNA
     suspend fun ricercaAlbum(ricercaSeparata: List<String>, ricercaIntera: String): List<Album> {
-        val paroleTrovate = mutableMapOf<Album, Int>()
-        val punteggi = mutableMapOf<Album, Int>()
+        return BloccoBackup.mutex.withLock {
+            val paroleTrovate = mutableMapOf<Album, Int>()
+            val punteggi = mutableMapOf<Album, Int>()
 
-        ricercaSeparata.forEach{ parola ->
-            val albumParola = albumDao.ricercaSeparata(parola)
+            ricercaSeparata.forEach{ parola ->
+                val albumParola = albumDao.ricercaSeparata(parola)
 
-            albumParola.forEach{ risultato ->
-                paroleTrovate[risultato.album] = (paroleTrovate[risultato.album] ?: 0) + 1
+                albumParola.forEach{ risultato ->
+                    paroleTrovate[risultato.album] = (paroleTrovate[risultato.album] ?: 0) + 1
+                    punteggi[risultato.album] = (punteggi[risultato.album] ?: 0) + risultato.punteggio
+                }
+            }
+
+            val albumTestoIntero = albumDao.ricercaIntera(ricercaIntera)
+
+            albumTestoIntero.forEach{ risultato ->
                 punteggi[risultato.album] = (punteggi[risultato.album] ?: 0) + risultato.punteggio
             }
+
+            paroleTrovate
+                .filter { it.value == ricercaSeparata.size }
+                .keys
+                .sortedByDescending { punteggi[it] ?: 0 }
         }
-
-        val albumTestoIntero = albumDao.ricercaIntera(ricercaIntera)
-
-        albumTestoIntero.forEach{ risultato ->
-            punteggi[risultato.album] = (punteggi[risultato.album] ?: 0) + risultato.punteggio
-        }
-
-        return paroleTrovate
-            .filter { it.value == ricercaSeparata.size }
-            .keys
-            .sortedByDescending { punteggi[it] ?: 0 }
     }
 
     //GENERE
 
+    //ESTERNA
     suspend fun inserisciGenere(nome: String): Long {
-        val genere = genereDao.cercaPerNome(nome)
+        return BloccoBackup.mutex.withLock {
+            val genere = genereDao.cercaPerNome(nome)
 
-        if(genere != null) {
-            return genere.id
+            if(genere != null) {
+                genere.id
+            } else {
+                val nuovoGenere = Genere(nome = nome)
+                genereDao.inserisci(nuovoGenere)
+            }
         }
-
-        val nuovoGenere = Genere(nome = nome)
-        return genereDao.inserisci(nuovoGenere)
     }
 
+    //ESTERNA
     suspend fun leggiTuttiGeneri(): List<Genere> {
-        return genereDao.leggiTutti()
+        return BloccoBackup.mutex.withLock {
+            genereDao.leggiTutti()
+        }
     }
 
+    //INUTILIZZATA
     suspend fun cercaGenerePerId(id: Long): Genere? {
         return genereDao.cercaPerId(id)
     }
 
     //CANZONE
 
-    suspend fun inserisciCanzone(
+    //INTERNA
+    private suspend fun inserisciCanzone(
         titolo: String, 
         durata: Int, 
         percorsoFile: String, 
@@ -304,11 +378,13 @@ class MusicRepository (
         return nuovaCanzoneId
     }
 
-    suspend fun eliminaCanzone(id: Long) {
+    //INTERNA
+    private suspend fun eliminaCanzone(id: Long) {
         canzoneDao.elimina(id)
     }
 
-    suspend fun sostituisciArtistiCanzone(nuoviArtisti: List<Artista>, canzoneId: Long) {
+    //INTERNA
+    private suspend fun sostituisciArtistiCanzone(nuoviArtisti: List<Artista>, canzoneId: Long) {
         canzoneArtistaDao.eliminaCanzone(canzoneId)
 
         nuoviArtisti.forEach{ artista ->
@@ -321,79 +397,96 @@ class MusicRepository (
         }
     }
 
+    //ESTERNA
     suspend fun cercaCanzonePerId(id: Long): Canzone? {
-        return canzoneDao.cercaPerId(id)
+        return BloccoBackup.mutex.withLock {
+            canzoneDao.cercaPerId(id)
+        }
     }
 
+    //ESTERNA
     suspend fun ricercaCanzoni(ricercaSeparata: List<String>, ricercaIntera: String): List<Canzone> {
-        val paroleTrovate = mutableMapOf<Canzone, Int>()
-        val punteggi = mutableMapOf<Canzone, Int>()
+        return BloccoBackup.mutex.withLock {
+            val paroleTrovate = mutableMapOf<Canzone, Int>()
+            val punteggi = mutableMapOf<Canzone, Int>()
 
-        ricercaSeparata.forEach{ parola ->
-            val canzoniParola = canzoneDao.ricercaSeparata(parola)
+            ricercaSeparata.forEach{ parola ->
+                val canzoniParola = canzoneDao.ricercaSeparata(parola)
 
-            canzoniParola.forEach{ risultato ->
-                paroleTrovate[risultato.canzone] = (paroleTrovate[risultato.canzone] ?: 0) + 1
+                canzoniParola.forEach{ risultato ->
+                    paroleTrovate[risultato.canzone] = (paroleTrovate[risultato.canzone] ?: 0) + 1
+                    punteggi[risultato.canzone] = (punteggi[risultato.canzone] ?: 0) + risultato.punteggio
+                }
+            }
+
+            val canzoniTestoIntero = canzoneDao.ricercaIntera(ricercaIntera)
+
+            canzoniTestoIntero.forEach{ risultato ->
                 punteggi[risultato.canzone] = (punteggi[risultato.canzone] ?: 0) + risultato.punteggio
             }
+
+            paroleTrovate
+                .filter { it.value == ricercaSeparata.size }
+                .keys
+                .sortedByDescending { punteggi[it] ?: 0 }
         }
-
-        val canzoniTestoIntero = canzoneDao.ricercaIntera(ricercaIntera)
-
-        canzoniTestoIntero.forEach{ risultato ->
-            punteggi[risultato.canzone] = (punteggi[risultato.canzone] ?: 0) + risultato.punteggio
-        }
-
-        return paroleTrovate
-            .filter { it.value == ricercaSeparata.size }
-            .keys
-            .sortedByDescending { punteggi[it] ?: 0 }
     }
 
     //ASCOLTO
 
+    //ESTERNA
     suspend fun inserisciAscolto(canzoneId: Long, timestamp: Long): Long {
-        val ascolto = Ascolto(
-            canzoneId = canzoneId,
-            timestamp = timestamp
-        )
+        return BloccoBackup.mutex.withLock {
+            val ascolto = Ascolto(
+                canzoneId = canzoneId,
+                timestamp = timestamp
+            )
 
-        return ascoltoDao.inserisci(ascolto)
+            ascoltoDao.inserisci(ascolto)
+        }
     }
 
-    suspend fun eliminaAscolto(canzoneId: Long) {
+    //INTERNA
+    private suspend fun eliminaAscolto(canzoneId: Long) {
         ascoltoDao.elimina(canzoneId)
     }
 
+    //ESTERNA
     suspend fun leggiAscoltiRecenti(): List<Ascolto> {
-        val limite = LocalDate
-            .now()
-            .minusDays(6)
-            .atStartOfDay(ZoneId.systemDefault())
-            .toInstant()
-            .toEpochMilli()
+        return BloccoBackup.mutex.withLock {
+            val limite = LocalDate
+                .now()
+                .minusDays(6)
+                .atStartOfDay(ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
 
-        return ascoltoDao.leggiAscoltiRecenti(limite)
+            ascoltoDao.leggiAscoltiRecenti(limite)
+        }
     }
 
     //IMPORTAZIONE
 
+    //ESTERNA
     suspend fun importaCanzone(
         metadati: MetadatiCanzone,
         albumId: Long?,
         artistiId: List<Long>
     ): Long {
-        return inserisciCanzone(
-            metadati.titolo,
-            metadati.durata,
-            metadati.percorsoFile,
-            metadati.artista,
-            artistiId,
-            albumId,
-            metadati.numeroTraccia
-        )
+        return BloccoBackup.mutex.withLock {
+            inserisciCanzone(
+                metadati.titolo,
+                metadati.durata,
+                metadati.percorsoFile,
+                metadati.artista,
+                artistiId,
+                albumId,
+                metadati.numeroTraccia
+            )
+        }
     }
 
+    //ESTERNA
     suspend fun importaAlbum(
         albumProposto: String, 
         artistiId: List<Long>,
@@ -402,64 +495,89 @@ class MusicRepository (
         anno: Int,
         tipoAlbum: TipoAlbum
     ): Long? {
-        val albumId = inserisciAlbum(albumProposto, artistiId, copertinaImportata, anno, tipoAlbum)
+        return BloccoBackup.mutex.withLock {
+            val albumId = inserisciAlbum(albumProposto, artistiId, copertinaImportata, anno, tipoAlbum)
 
-        generiSelezionati.forEach { genere ->
-            inserisciAlbumGenere(albumId, genere.id)
+            generiSelezionati.forEach { genere ->
+                inserisciAlbumGenere(albumId, genere.id)
+            }
+
+            albumId
         }
-
-        return albumId
     }
 
     //CODA SALVATA
 
-    suspend fun salvaCoda(canzoni: List<Canzone>) = database.withTransaction {
-        codaSalvataDao.eliminaTutto()
+    //ESTERNA
+    suspend fun salvaCoda(canzoni: List<Canzone>) {
+        BloccoBackup.mutex.withLock {
+            database.withTransaction {
+                codaSalvataDao.eliminaTutto()
 
-        canzoni.forEachIndexed { indice, canzone ->
-            val elemento = CodaSalvata(canzoneId = canzone.id, posizione = indice)
+                canzoni.forEachIndexed { indice, canzone ->
+                    val elemento = CodaSalvata(canzoneId = canzone.id, posizione = indice)
 
-            codaSalvataDao.inserisci(elemento)
+                    codaSalvataDao.inserisci(elemento)
+                }
+            }
         }
     }
 
+    //ESTERNA
     suspend fun leggiCodaSalvata(): List<CodaSalvata> {
-        return codaSalvataDao.leggiTutto()
+        return BloccoBackup.mutex.withLock {
+            codaSalvataDao.leggiTutto()
+        }
     }
 
     //CODA PRIORITARIA
 
-    suspend fun salvaCodaPrioritaria(canzoni: Map<Int, Canzone>) = database.withTransaction {
-        codaPrioritariaDao.eliminaTutto()
+    //ESTERNA
+    suspend fun salvaCodaPrioritaria(canzoni: Map<Int, Canzone>) {
+        BloccoBackup.mutex.withLock {
+            database.withTransaction {
+                codaPrioritariaDao.eliminaTutto()
 
-        canzoni.forEach { (indice, canzone) ->
-            val elemento = CodaPrioritaria(canzoneId = canzone.id, posizione = indice)
+                canzoni.forEach { (indice, canzone) ->
+                    val elemento = CodaPrioritaria(canzoneId = canzone.id, posizione = indice)
 
-            codaPrioritariaDao.inserisci(elemento)
+                    codaPrioritariaDao.inserisci(elemento)
+                }
+            }
         }
     }
 
+    //ESTERNA
     suspend fun leggiCodaPrioritaria(): List<CodaPrioritaria> {
-        return codaPrioritariaDao.leggiTutto()
+        return BloccoBackup.mutex.withLock {
+            codaPrioritariaDao.leggiTutto()
+        }
     }
 
     //STATO PLAYER
+
+    //ESTERNA
     suspend fun salvaStatoPlayer(
         canzoneId: Long?,
         indiceCorrente: Int,
         posizione: Long
     ) {
-        val stato = StatoPlayer(
-            id = 1,
-            canzoneId = canzoneId, 
-            indiceCorrente = indiceCorrente, 
-            posizione = posizione
-        )
+        BloccoBackup.mutex.withLock {
+            val stato = StatoPlayer(
+                id = 1,
+                canzoneId = canzoneId, 
+                indiceCorrente = indiceCorrente, 
+                posizione = posizione
+            )
 
-        statoPlayerDao.inserisci(stato)
+            statoPlayerDao.inserisci(stato)
+        }
     }
 
+    //ESTERNA
     suspend fun leggiStatoPlayer(): StatoPlayer? {
-        return statoPlayerDao.leggi()
+        return BloccoBackup.mutex.withLock {
+            statoPlayerDao.leggi()
+        }
     }
 }

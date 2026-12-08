@@ -62,7 +62,7 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     private val playerConnection = PlayerConnection(application)
     private var mediaController: MediaController? = null
 
-    private val repository: MusicRepository
+    private lateinit var repository: MusicRepository
 
     private var playerController: PlayerController? = null
 
@@ -207,21 +207,8 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     }
 
     init {
-        val database = MusicDatabase.getDatabase(application)
-        repository = MusicRepository(
-            database,
-            database.artistaDao(),
-            database.albumDao(),
-            database.canzoneDao(),
-            database.genereDao(),
-            database.albumGenereDao(),
-            database.albumArtistaDao(),
-            database.canzoneArtistaDao(),
-            database.ascoltoDao(),
-            database.codaSalvataDao(),
-            database.codaPrioritariaDao(),
-            database.statoPlayerDao()
-        )
+        inizializzaRepository()
+        
         osservaAlbum()
         caricaAscolti()
         osservaArtisti()
@@ -254,6 +241,25 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         mediaController?.removeListener(playerListener)
         mediaController?.release()
         super.onCleared()
+    }
+
+    private fun inizializzaRepository() {
+        val database = MusicDatabase.getDatabase(getApplication())
+
+        repository = MusicRepository(
+            database,
+            database.artistaDao(),
+            database.albumDao(),
+            database.canzoneDao(),
+            database.genereDao(),
+            database.albumGenereDao(),
+            database.albumArtistaDao(),
+            database.canzoneArtistaDao(),
+            database.ascoltoDao(),
+            database.codaSalvataDao(),
+            database.codaPrioritariaDao(),
+            database.statoPlayerDao()
+        )
     }
 
     suspend fun scaricaAudio(url: String, cartellaOutput: File) {
@@ -486,7 +492,7 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
 
             viewModelScope.launch {
                 val nome = nomeModificato.value.trim()
-                val artista = repository.cercaArtistaPerNome(nome)
+                val artista = repository.cercaArtistaPerNomeEsterna(nome)
 
                 if(artista != null && artista.id != artistaCliccato.value?.id) {
                     erroreModificaArtista.value = "Questo artista è già presente nel database"
@@ -885,7 +891,7 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
 
         albumCliccato.value = album
         artistiAlbumCliccato.value = repository.cercaArtistiPerAlbumId(album.id)
-        canzoniAlbum.value = repository.trovaCanzoniAlbum(album.id)
+        canzoniAlbum.value = repository.trovaCanzoniAlbumEsterna(album.id)
         artistiCanzoniAlbum.value = caricaArtistiCanzoni(canzoniAlbum.value)
     }
 

@@ -80,5 +80,12 @@ abstract class MusicDatabase : RoomDatabase() {
                 }
             }
         }
+
+        fun chiudiDatabase() {
+            synchronized(this) {
+                INSTANCE?.close()
+                INSTANCE = null
+            }
+        }
     }
 }
