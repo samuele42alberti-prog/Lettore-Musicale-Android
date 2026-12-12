@@ -41,7 +41,8 @@ import androidx.activity.compose.BackHandler
 fun HomeScreen(
     viewModel: MusicPlayerViewModel,
     onImportaCanzone: () -> Unit,
-    onImportaAlbum: () -> Unit
+    onImportaAlbum: () -> Unit,
+    onCreaBackup: () -> Unit
 ) {
     var mostraOperazioneRiuscita by remember { mutableStateOf(false) }
     var mostraOperazioneNonRiuscita by remember { mutableStateOf(false) }
@@ -499,17 +500,32 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Button(
-                        onClick = onImportaCanzone
-                    ) {
-                        Text("Importa Singolo")
-                    }
 
-                    Button(
-                        onClick = onImportaAlbum
+                    if(!viewModel.importazioneInCorso.value && 
+                    !viewModel.backupInCorso.value &&
+                    !viewModel.ripristinoInCorso.value
                     ) {
-                        Text("Importa Album")
+                        Button(
+                            onClick = onImportaCanzone
+                        ) {
+                            Text("Importa Singolo")
+                        }
+
+                        Button(
+                            onClick = onImportaAlbum
+                        ) {
+                            Text("Importa Album")
+                        }
+
+                        Button(
+                            onClick = {
+                                onCreaBackup()
+                            }
+                        ) {
+                            Text("Crea Backup")
+                        }
                     }
 
                     if(viewModel.importazioneInCorso.value) {
@@ -538,6 +554,15 @@ fun HomeScreen(
                             onAnnulla = { viewModel.annullaImportazione() },
                             errore = viewModel.erroreImportazione.value
                         )
+                    } else if (viewModel.backupInCorso.value) {
+                        BackupScreen(
+                            percentuale = viewModel.percentualeBackup.value,
+                            annullaBackup = { viewModel.annullaBackup() }
+                        )
+                    } else if (viewModel.ripristinoInCorso.value) {
+                        RipristinoScreen(
+                            annullaRipristino = {}
+                        )
                     }
                 }
             }
@@ -559,7 +584,9 @@ fun HomeScreen(
             }
         }
 
-        MiniPlayerArea(viewModel)
-        MenuNavigazione(viewModel)
+        if(!viewModel.ripristinoInCorso.value && !viewModel.backupInCorso.value) {
+            MiniPlayerArea(viewModel)
+            MenuNavigazione(viewModel)
+        }
     }
 }

@@ -7,6 +7,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateListOf
 
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import androidx.work.WorkInfo
+
 import androidx.compose.foundation.lazy.LazyListState
 
 import androidx.lifecycle.AndroidViewModel
@@ -22,6 +28,7 @@ import com.example.musicplayer.database.MusicDatabase
 import com.example.musicplayer.repository.MusicRepository
 import com.example.musicplayer.model.*
 import com.example.musicplayer.download.YoutubeDownloadManager
+import com.example.musicplayer.backup.*
 
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -32,6 +39,10 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 
 import java.time.LocalDate
 import java.time.Instant
@@ -39,6 +50,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 import java.io.File
+
+import java.util.UUID
 
 enum class SchermataPrincipale {
     LIBRERIA,
@@ -69,9 +82,29 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     private var ricercaGlobaleJob: Job? = null
     private var ricercaArtistaJob: Job? = null
 
+    private var osservaAlbumJob: Job? = null
+    private var osservaArtistiJob: Job? = null
+
+    private var backupJob: Job? = null
+
     private val mutexSalvataggio = Mutex()
 
     private val downloadManager = YoutubeDownloadManager()
+
+    //BACKUP E RIPRISTINO
+    var uriBackup = mutableStateOf<Uri?>(null)
+
+    var backupInCorso = mutableStateOf(false)
+        private set
+
+    var ripristinoInCorso = mutableStateOf(false)
+        private set
+
+    var erroreBackupRipristino = mutableStateOf<String?>(null)
+        private set
+
+    var percentualeBackup = mutableStateOf<Int?>(null)
+        private set
 
     //DOWNLOAD
     var downloadInCorso = mutableStateOf(false)
@@ -207,6 +240,7 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     }
 
     init {
+        verificaBackupInCorso()
         inizializzaRepository()
         
         osservaAlbum()
@@ -260,6 +294,232 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
             database.codaPrioritariaDao(),
             database.statoPlayerDao()
         )
+    }
+
+    private suspend fun osservaProgressoBackup(
+        workManager: WorkManager,
+        idLavoro: UUID
+    ): WorkInfo? {
+        return workManager
+            .getWorkInfoByIdFlow(idLavoro)
+            .first { info ->
+
+                if (info != null) {
+                    val percentuale = info.progress.getInt(
+                        BackupWorker.KEY_PERCENTUALE,
+                        -1
+                    )
+
+                    percentualeBackup.value = if (percentuale >= 0) percentuale else null
+                }
+
+                info?.state?.isFinished == true
+            }
+    }
+
+    fun creaBackup(destinazione: Uri) {
+        if(backupInCorso.value || ripristinoInCorso.value) return
+
+        percentualeBackup.value = null
+        
+        val workManager = WorkManager.getInstance(getApplication())
+        val nomeLavoro = "backup_musicale"
+
+        val tagUri = BackupWorker.TAG_URI_PREFIX +
+                Uri.encode(destinazione.toString())
+
+        val richiesta = OneTimeWorkRequestBuilder<BackupWorker>()
+            .setInputData(
+                workDataOf(
+                    BackupWorker.KEY_URI to destinazione.toString()
+                )
+            )
+            .addTag(tagUri)
+            .build()
+
+        backupInCorso.value = true
+        uriBackup.value = destinazione
+        erroreBackupRipristino.value = null
+        mediaController?.pause()
+
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    workManager.enqueueUniqueWork(
+                        nomeLavoro,
+                        ExistingWorkPolicy.KEEP,
+                        richiesta
+                    ).result.get()
+                }
+
+                val lavoriAggiornati = withContext(Dispatchers.IO) {
+                    workManager.getWorkInfosForUniqueWork(nomeLavoro).get()
+                }
+
+                val lavoroEffettivo = lavoriAggiornati.firstOrNull {
+                    it.id == richiesta.id
+                } ?: lavoriAggiornati.firstOrNull {
+                    !it.state.isFinished
+                } ?: lavoriAggiornati.lastOrNull()
+                    ?: throw IllegalStateException("Nessun lavoro di backup trovato")
+
+                val idLavoro = lavoroEffettivo.id
+
+                if (idLavoro != richiesta.id) {
+                    getApplication<Application>()
+                        .contentResolver.delete(destinazione, null, null)
+
+                    uriBackup.value = lavoroEffettivo.tags
+                        .firstOrNull {
+                            it.startsWith(BackupWorker.TAG_URI_PREFIX)
+                        }
+                        ?.removePrefix(BackupWorker.TAG_URI_PREFIX)
+                        ?.let { Uri.decode(it) }
+                        ?.let { Uri.parse(it) }
+                }
+
+                val info = osservaProgressoBackup(
+                    workManager,
+                    idLavoro
+                )
+
+                backupInCorso.value = false
+                uriBackup.value = null
+
+                when (info?.state) {
+                    WorkInfo.State.FAILED -> {
+                        percentualeBackup.value = null
+                        erroreBackupRipristino.value =
+                            info.outputData.getString(BackupWorker.KEY_ERRORE)
+                                ?: "Errore durante il backup"
+                    }
+
+                    WorkInfo.State.SUCCEEDED -> {
+                        percentualeBackup.value = 100
+                        erroreBackupRipristino.value = null
+                    }
+
+                    WorkInfo.State.CANCELLED -> {
+                        percentualeBackup.value = null
+                    }
+
+                    else -> Unit
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                backupInCorso.value = false
+                uriBackup.value = null
+                percentualeBackup.value = null
+                erroreBackupRipristino.value = 
+                    e.message ?: "Errore durante l'avvio del backup"
+
+                getApplication<Application>()
+                    .contentResolver.delete(destinazione, null, null)
+            }
+        }
+    }
+
+    fun annullaBackup() {
+        if (!backupInCorso.value) return
+
+        WorkManager.getInstance(getApplication())
+            .cancelUniqueWork("backup_musicale")
+    }
+
+    private fun verificaBackupInCorso() {
+        val workManager = WorkManager.getInstance(getApplication())
+
+        viewModelScope.launch {
+            try {
+                val lavori = withContext(Dispatchers.IO) {
+                    workManager.getWorkInfosForUniqueWork("backup_musicale").get()
+                }
+
+                val lavoroAttivo = lavori.firstOrNull {
+                    !it.state.isFinished
+                } ?: return@launch
+
+                backupInCorso.value = true
+                percentualeBackup.value = null
+                cambiaSchermata(SchermataPrincipale.IMPORTAZIONE)
+
+                uriBackup.value = lavoroAttivo.tags
+                    .firstOrNull {
+                        it.startsWith(BackupWorker.TAG_URI_PREFIX)
+                    }
+                    ?.removePrefix(BackupWorker.TAG_URI_PREFIX)
+                    ?.let { Uri.decode(it) }
+                    ?.let { Uri.parse(it) }
+
+                val info = osservaProgressoBackup(
+                    workManager,
+                    lavoroAttivo.id
+                )
+
+                backupInCorso.value = false
+                uriBackup.value = null
+
+                when (info?.state) {
+                    WorkInfo.State.SUCCEEDED -> {
+                        percentualeBackup.value = 100
+                        erroreBackupRipristino.value = null
+                    }
+
+                    WorkInfo.State.FAILED -> {
+                        percentualeBackup.value = null
+                        erroreBackupRipristino.value = 
+                            info.outputData.getString(BackupWorker.KEY_ERRORE)
+                                ?: "Errore durante il backup"
+                    }
+
+                    WorkInfo.State.CANCELLED -> {
+                        percentualeBackup.value = null
+                    }
+
+                    else -> Unit
+                }
+
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                backupInCorso.value = false
+                uriBackup.value = null
+                percentualeBackup.value = null
+                erroreBackupRipristino.value =
+                    e.message ?: "Errore nel recupero dello stato del backup"
+            }
+        }
+    }
+
+    fun ripristinoBackup(origine: Uri) {
+        if(ripristinoInCorso.value || backupInCorso.value) return
+
+        viewModelScope.launch {
+            ripristinoInCorso.value = true
+            erroreBackupRipristino.value = null
+
+            sospendiOsservatori()
+            mediaController?.pause()
+
+            try {
+                try {
+                    GestoreRipristino.ripristinaBackup(
+                        getApplication(),
+                        origine
+                    )
+                } finally {
+                    inizializzaRepository()
+                    riavviaOsservatori()
+                    caricaGeneri()
+                    caricaAscolti()
+                }
+            } catch(e: Exception) {
+                erroreBackupRipristino.value = e.message ?: "Errore durante il ripristino"
+            } finally {
+                ripristinoInCorso.value = false
+            }
+        }
     }
 
     suspend fun scaricaAudio(url: String, cartellaOutput: File) {
@@ -771,6 +1031,16 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
                 artistiTrovati.value = emptyList()
             }
         }
+    }
+
+    private fun sospendiOsservatori() {
+        osservaAlbumJob?.cancel()
+        osservaArtistiJob?.cancel()
+    }
+
+    private fun riavviaOsservatori() {
+        osservaAlbum()
+        osservaArtisti()
     }
 
     fun osservaAlbum() {

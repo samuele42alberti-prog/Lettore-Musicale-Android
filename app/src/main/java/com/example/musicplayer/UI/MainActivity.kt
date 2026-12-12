@@ -1,6 +1,9 @@
 package com.example.musicplayer.UI
 
 import android.os.Bundle
+import android.content.ContentValues
+import android.provider.MediaStore
+import android.os.Environment
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -145,7 +148,28 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
         HomeScreen(
             viewModel,
             onImportaCanzone = { selettoreFile.launch(arrayOf("audio/*")) },
-            onImportaAlbum = { selettoreCartella.launch(null) }
+            onImportaAlbum = { selettoreCartella.launch(null) },
+            onCreaBackup = {
+                val values = ContentValues().apply{
+                    val dataOra = java.text.SimpleDateFormat(
+                        "yyyy-MM-dd_HH-mm-ss",
+                        java.util.Locale.ITALY
+                    ).format(java.util.Date())
+
+                    put(MediaStore.Downloads.DISPLAY_NAME, "LettoreMusicale_Backup_$dataOra.zip")
+                    put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+
+                val uri = context.contentResolver.insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    values
+                )
+
+                if(uri != null) {
+                    viewModel.creaBackup(uri)
+                }
+            }
         )
     }
 }
