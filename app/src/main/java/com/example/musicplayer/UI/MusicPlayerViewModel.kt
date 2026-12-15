@@ -2,6 +2,8 @@ package com.example.musicplayer.UI
 
 import android.app.Application
 import android.net.Uri
+import android.content.Intent
+import android.os.Process
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
@@ -43,6 +45,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.isActive
 
 import java.time.LocalDate
 import java.time.Instant
@@ -91,6 +95,8 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
 
     private val downloadManager = YoutubeDownloadManager()
 
+    private val ripristinoVerificato = CompletableDeferred<Unit>()
+
     //BACKUP E RIPRISTINO
     var uriBackup = mutableStateOf<Uri?>(null)
 
@@ -104,6 +110,9 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         private set
 
     var percentualeBackup = mutableStateOf<Int?>(null)
+        private set
+
+    var percentualeRipristino = mutableStateOf<Int?>(null)
         private set
 
     //DOWNLOAD
@@ -241,12 +250,20 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
 
     init {
         verificaBackupInCorso()
-        inizializzaRepository()
-        
-        osservaAlbum()
-        caricaAscolti()
-        osservaArtisti()
-        caricaGeneri()
+
+        viewModelScope.launch {
+            try {
+                verificaRipristinoInCorso()
+
+                inizializzaRepository()
+                osservaAlbum()
+                caricaAscolti()
+                osservaArtisti()
+                caricaGeneri()
+            } finally {
+                ripristinoVerificato.complete(Unit)
+            }
+        }
 
         playerConnection.controllerFuture.addListener({
             mediaController = playerConnection.controllerFuture.get()
@@ -256,12 +273,14 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
 
             playerController = PlayerController(mediaController!!, application)
 
-            val numeroElementiCoda = playerController?.numeroElementiCoda()
+            viewModelScope.launch {
+                ripristinoVerificato.await()
 
-            if((numeroElementiCoda ?: 0) > 0) {
-                sincronizzaCoda()
-            } else {
-                viewModelScope.launch {
+                val numeroElementiCoda = playerController?.numeroElementiCoda()
+
+                if((numeroElementiCoda ?: 0) > 0) {
+                    sincronizzaCoda()
+                } else {
                     caricaStatoPlayer()
                     caricaCoda()
                     ripristinaCoda()
@@ -344,6 +363,9 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
 
         viewModelScope.launch {
             try {
+                svuotaPlayer()
+                mediaController?.clearMediaItems()
+                
                 withContext(Dispatchers.IO) {
                     workManager.enqueueUniqueWork(
                         nomeLavoro,
@@ -492,34 +514,217 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         }
     }
 
+    private suspend fun osservaProgressoRipristino(
+        workManager: WorkManager,
+        idLavoro: UUID
+    ): WorkInfo? {
+        return workManager
+            .getWorkInfoByIdFlow(idLavoro)
+            .first { info ->
+
+                if (info != null) {
+                    val percentuale = info.progress.getInt(
+                        RipristinoWorker.KEY_PERCENTUALE,
+                        -1
+                    )
+
+                    percentualeRipristino.value = if (percentuale >= 0) percentuale else null
+                }
+
+                info?.state?.isFinished == true
+            }
+    }
+
     fun ripristinoBackup(origine: Uri) {
         if(ripristinoInCorso.value || backupInCorso.value) return
 
+        percentualeRipristino.value = null
+        
+        val workManager = WorkManager.getInstance(getApplication())
+        val nomeLavoro = "ripristino_musicale"
+
+        val tagUri = RipristinoWorker.TAG_URI_PREFIX +
+                Uri.encode(origine.toString())
+
+        val richiesta = OneTimeWorkRequestBuilder<RipristinoWorker>()
+            .setInputData(
+                workDataOf(
+                    RipristinoWorker.KEY_URI to origine.toString()
+                )
+            )
+            .addTag(tagUri)
+            .build()
+
+        ripristinoInCorso.value = true
+        erroreBackupRipristino.value = null
+
+        var riavvia = false
+
         viewModelScope.launch {
-            ripristinoInCorso.value = true
-            erroreBackupRipristino.value = null
-
-            sospendiOsservatori()
-            mediaController?.pause()
-
             try {
-                try {
-                    GestoreRipristino.ripristinaBackup(
-                        getApplication(),
-                        origine
-                    )
-                } finally {
+                sospendiOsservatori()
+                mediaController?.pause()
+                svuotaPlayer()
+                mediaController?.clearMediaItems()
+                
+                withContext(Dispatchers.IO) {
+                    workManager.enqueueUniqueWork(
+                        nomeLavoro,
+                        ExistingWorkPolicy.KEEP,
+                        richiesta
+                    ).result.get()
+                }
+
+                val lavoroRichiesto = withContext(Dispatchers.IO) {
+                    workManager.getWorkInfoById(richiesta.id).get()
+                }
+
+                val lavoroEffettivo = lavoroRichiesto
+                    ?: withContext(Dispatchers.IO) {
+                        workManager.getWorkInfosForUniqueWork(nomeLavoro)
+                            .get()
+                            .firstOrNull { !it.state.isFinished }
+                    }
+                    ?: throw IllegalStateException("Nessun ripristino trovato")
+
+                val info = osservaProgressoRipristino(
+                    workManager,
+                    lavoroEffettivo.id
+                )
+
+                when (info?.state) {
+                    WorkInfo.State.FAILED -> {
+                        percentualeRipristino.value = null
+                        erroreBackupRipristino.value =
+                            info.outputData.getString(RipristinoWorker.KEY_ERRORE)
+                                ?: "Errore durante il ripristino"
+                    }
+
+                    WorkInfo.State.SUCCEEDED -> {
+                        percentualeRipristino.value = 100
+                        erroreBackupRipristino.value = null
+
+                        riavvia = true
+                    }
+
+                    WorkInfo.State.CANCELLED -> {
+                        percentualeRipristino.value = null
+                    }
+
+                    else -> Unit
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                percentualeRipristino.value = null
+                erroreBackupRipristino.value = 
+                    e.message ?: "Errore durante l'avvio del ripristino"
+            } finally {
+
+                if (riavvia) {
+                    riavviaApp()
+                } else if (isActive) {
                     inizializzaRepository()
                     riavviaOsservatori()
                     caricaGeneri()
                     caricaAscolti()
                 }
-            } catch(e: Exception) {
-                erroreBackupRipristino.value = e.message ?: "Errore durante il ripristino"
-            } finally {
+
                 ripristinoInCorso.value = false
             }
         }
+    }
+
+    fun annullaRipristino() {
+        if (!ripristinoInCorso.value) return
+
+        WorkManager.getInstance(getApplication())
+            .cancelUniqueWork("ripristino_musicale")
+    }
+
+    private suspend fun verificaRipristinoInCorso() {
+        val workManager = WorkManager.getInstance(getApplication())
+
+        var riavvia = false
+
+            try {
+                val lavori = withContext(Dispatchers.IO) {
+                    workManager.getWorkInfosForUniqueWork("ripristino_musicale").get()
+                }
+
+                val lavoroAttivo = lavori.firstOrNull {
+                    !it.state.isFinished
+                } ?: return
+
+                ripristinoInCorso.value = true
+                cambiaSchermata(SchermataPrincipale.IMPORTAZIONE)
+
+                sospendiOsservatori()
+
+                val info = osservaProgressoRipristino(
+                    workManager,
+                    lavoroAttivo.id
+                )
+
+                when (info?.state) {
+                    WorkInfo.State.SUCCEEDED -> {
+                        percentualeRipristino.value = 100
+                        erroreBackupRipristino.value = null
+
+                        riavvia = true
+                    }
+
+                    WorkInfo.State.FAILED -> {
+                        percentualeRipristino.value = null
+                        erroreBackupRipristino.value = 
+                            info.outputData.getString(RipristinoWorker.KEY_ERRORE)
+                                ?: "Errore durante il ripristino"
+                    }
+
+                    WorkInfo.State.CANCELLED -> {
+                        percentualeRipristino.value = null
+                    }
+
+                    else -> Unit
+                }
+
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                percentualeRipristino.value = null
+                erroreBackupRipristino.value =
+                    e.message ?: "Errore nel recupero dello stato del ripristino"
+            } finally {
+                if(riavvia) {
+                    riavviaApp()
+                }
+
+                ripristinoInCorso.value = false
+            }
+    }
+
+    private fun riavviaApp() {
+        val app = getApplication<Application>()
+        val intent = app.packageManager
+            .getLaunchIntentForPackage(app.packageName)!!
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        app.startActivity(intent)
+        Process.killProcess(Process.myPid())
+    }
+
+    private suspend fun svuotaPlayer() {
+        canzoneSelezionata.value = null
+        indiceCorrente.value = 0
+        posizioneAttuale.value = 0L
+        canzoniInCoda.value = emptyList()
+        canzoniInCodaPrioritaria.clear()
+
+        repository.salvaStatoPlayer(
+            canzoneSelezionata.value?.id,
+            indiceCorrente.value,
+            posizioneAttuale.value
+        )
+        salvaCoda()
     }
 
     suspend fun scaricaAudio(url: String, cartellaOutput: File) {

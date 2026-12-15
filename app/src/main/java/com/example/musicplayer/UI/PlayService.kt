@@ -13,7 +13,6 @@ import com.example.musicplayer.repository.MusicRepository
 class PlayerService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var mediaSession: MediaSession
-    private lateinit var repository: MusicRepository
 
     private val serviceScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate
@@ -21,23 +20,6 @@ class PlayerService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-
-        val database = MusicDatabase.getDatabase(application)
-
-        repository = MusicRepository(
-            database,
-            database.artistaDao(),
-            database.albumDao(),
-            database.canzoneDao(),
-            database.genereDao(),
-            database.albumGenereDao(),
-            database.albumArtistaDao(),
-            database.canzoneArtistaDao(),
-            database.ascoltoDao(),
-            database.codaSalvataDao(),
-            database.codaPrioritariaDao(),
-            database.statoPlayerDao()
-        )
 
         player = ExoPlayer.Builder(this).build()
 
@@ -61,16 +43,39 @@ class PlayerService : MediaSessionService() {
 
     private fun avviaSalvataggioPeriodico() {
         serviceScope.launch {
-            while(isActive) {
-                salvaStatoPlayer()
+            while (isActive) {
+                try {
+                    salvaStatoPlayer()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    //ignora, riprova al prossimo giro
+                }
                 delay(5000)
             }
         }
     }
 
     private suspend fun salvaStatoPlayer() {
+        
         val mediaItem = player.currentMediaItem ?: return
         val canzoneId = mediaItem.mediaId.toLongOrNull() ?: return
+
+        val database = MusicDatabase.getDatabase(application)
+        val repository = MusicRepository(
+            database,
+            database.artistaDao(),
+            database.albumDao(),
+            database.canzoneDao(),
+            database.genereDao(),
+            database.albumGenereDao(),
+            database.albumArtistaDao(),
+            database.canzoneArtistaDao(),
+            database.ascoltoDao(),
+            database.codaSalvataDao(),
+            database.codaPrioritariaDao(),
+            database.statoPlayerDao()
+        )
 
         repository.salvaStatoPlayer(
             canzoneId = canzoneId,

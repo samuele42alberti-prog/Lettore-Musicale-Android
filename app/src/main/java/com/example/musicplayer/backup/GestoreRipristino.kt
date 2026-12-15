@@ -9,6 +9,9 @@ import com.example.musicplayer.database.MusicDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.NonCancellable
 
 import java.io.File
 import java.util.zip.ZipInputStream
@@ -17,9 +20,12 @@ object GestoreRipristino {
 
     suspend fun ripristinaBackup(
         context: Context,
-        origine: Uri
+        origine: Uri,
+        onProgress: suspend (Int) -> Unit
     ) = withContext(Dispatchers.IO) {
         BloccoBackup.mutex.withLock {
+            val coroutineContext = currentCoroutineContext()
+            coroutineContext.ensureActive()
 
             val cartellaTemporanea = File(context.cacheDir, "ripristino_temp")
 
@@ -30,11 +36,63 @@ object GestoreRipristino {
                     throw IllegalStateException("Impossibile creare la cartella temporanea")
                 }
 
+                var totaleBytes = 0L
+
+                context.contentResolver.openInputStream(origine)?.use { input ->
+                    ZipInputStream(input).use { zip ->
+                        var entry = zip.nextEntry
+                        val buffer = ByteArray(8192)
+
+                        while (entry != null) {
+                            coroutineContext.ensureActive()
+
+                            if (!entry.isDirectory) {
+                                while (true) {
+                                    coroutineContext.ensureActive()
+
+                                    val letti = zip.read(buffer)
+                                    if (letti == -1) break
+
+                                    totaleBytes += letti
+                                }
+                            }
+
+                            zip.closeEntry()
+                            entry = zip.nextEntry
+                        }
+                    }
+                } ?: throw IllegalStateException("Impossibile leggere il file di backup")
+
+                var byteCopiati = 0L
+                var ultimaPercentuale = -1
+
+                suspend fun aggiornaProgresso() {
+                    val percentuale = if (totaleBytes > 0L) {
+                        ((byteCopiati.toDouble() / totaleBytes.toDouble()) * 100)
+                            .toInt()
+                            .coerceIn(0, 99)
+                    } else {
+                        99
+                    }
+
+                    if (percentuale != ultimaPercentuale) {
+                        ultimaPercentuale = percentuale
+                        onProgress(percentuale)
+                    }
+                }
+
+                onProgress(0)
+                ultimaPercentuale = 0
+
+                coroutineContext.ensureActive()
+
                 context.contentResolver.openInputStream(origine)?.use { input ->
                     ZipInputStream(input).use { zip ->
                         var entry = zip.nextEntry
 
                         while (entry != null) {
+                            coroutineContext.ensureActive()
+
                             val fileDestinazione = File(cartellaTemporanea, entry.name)
 
                             if(!fileDestinazione.canonicalPath.startsWith(
@@ -48,8 +106,20 @@ object GestoreRipristino {
                                 fileDestinazione.mkdirs()
                             } else {
                                 fileDestinazione.parentFile?.mkdirs()
-                                fileDestinazione.outputStream().use { output ->
-                                    zip.copyTo(output)
+                                fileDestinazione.outputStream().buffered().use { output ->
+                                    val buffer = ByteArray(8192)
+
+                                    while (true) {
+                                        coroutineContext.ensureActive()
+
+                                        val letti = zip.read(buffer)
+                                        if (letti == -1) break
+
+                                        output.write(buffer, 0, letti)
+
+                                        byteCopiati += letti
+                                        aggiornaProgresso()
+                                    }
                                 }
                             }
 
@@ -66,6 +136,8 @@ object GestoreRipristino {
                 if(!fileDatabase.exists() || !fileDatabase.isFile) {
                     throw IllegalStateException("Database mancante")
                 }
+
+                coroutineContext.ensureActive()
 
                 SQLiteDatabase.openDatabase(
                     fileDatabase.absolutePath,
@@ -84,6 +156,8 @@ object GestoreRipristino {
                 if(!cartellaMusica.exists() || !cartellaMusica.isDirectory) {
                     throw IllegalStateException("Cartella musica mancante")
                 }
+
+                coroutineContext.ensureActive()
 
                 MusicDatabase.chiudiDatabase()
 
@@ -151,117 +225,118 @@ object GestoreRipristino {
                     }
                     nuovoDatabaseInstallato = true
 
-                    val databaseRipristinato = MusicDatabase.getDatabase(context)
-                    databaseRipristinato.openHelper.writableDatabase
+                    onProgress(100)
+                } catch (e: Throwable) {
+                    withContext(NonCancellable) {
+                        var erroreRollback: Exception? = null
 
-                } catch (e: Exception) {
-
-                    MusicDatabase.chiudiDatabase()
-
-                    var erroreRollback: Exception? = null
-
-                    fun registraErrore(errore: Exception) {
-                        if(erroreRollback == null) {
-                            erroreRollback = errore
-                        } else {
-                            erroreRollback!!.addSuppressed(errore)
+                        fun registraErrore(errore: Exception) {
+                            if(erroreRollback == null) {
+                                erroreRollback = errore
+                            } else {
+                                erroreRollback!!.addSuppressed(errore)
+                            }
                         }
-                    }
 
-                    if (nuovoDatabaseInstallato) {
                         try {
-                            if (!databaseOriginale.delete()) {
-                                throw IllegalStateException("Impossibile eliminare il nuovo database")
+                            MusicDatabase.chiudiDatabase()
+                        } catch (errore: Exception) {
+                            registraErrore(errore)
+                        }
+
+                        if (nuovoDatabaseInstallato) {
+                            try {
+                                if (!databaseOriginale.delete()) {
+                                    throw IllegalStateException("Impossibile eliminare il nuovo database")
+                                }
+                            } catch (rollbackException: Exception) {
+                                registraErrore(rollbackException)
                             }
-                        } catch (rollbackException: Exception) {
-                            registraErrore(rollbackException)
+                        }
+
+                        if (nuovaMusicaInstallata) {
+                            try {
+                                if (!cartellaMusicaOriginale.deleteRecursively()) {
+                                    throw IllegalStateException("Impossibile eliminare la nuova cartella musicale")
+                                }
+                            } catch (rollbackException: Exception) {
+                                registraErrore(rollbackException)
+                            }
+                        }
+
+                        if (vecchioDatabaseSpostato) {
+                            try {
+                                if (!databaseTemporaneo.renameTo(databaseOriginale)) {
+                                    throw IllegalStateException("Impossibile recuperare il vecchio database")
+                                }
+                            } catch (rollbackException: Exception) {
+                                registraErrore(rollbackException)
+                            }
+                        }
+
+                        if (vecchiaMusicaSpostata) {
+                            try {
+                                if (!cartellaMusicaTemporanea.renameTo(cartellaMusicaOriginale)) {
+                                    throw IllegalStateException("Impossibile recuperare la vecchia cartella musicale")
+                                }
+                            } catch (rollbackException: Exception) {
+                                registraErrore(rollbackException)
+                            }
+                        }
+
+                        if (vecchioWalSpostato) {
+                            try {
+                                if (walOriginale.exists() && !walOriginale.delete()) {
+                                    throw IllegalStateException("Impossibile eliminare il nuovo file WAL")
+                                }
+
+                                if (!walTemporaneo.renameTo(walOriginale)) {
+                                    throw IllegalStateException("Impossibile recuperare il vecchio file WAL")
+                                }
+                            } catch (rollbackException: Exception) {
+                                registraErrore(rollbackException)
+                            }
+                        }
+
+                        if (vecchioShmSpostato) {
+                            try {
+                                if (shmOriginale.exists() && !shmOriginale.delete()) {
+                                    throw IllegalStateException("Impossibile eliminare il nuovo file SHM")
+                                }
+
+                                if (!shmTemporaneo.renameTo(shmOriginale)) {
+                                    throw IllegalStateException("Impossibile recuperare il vecchio file SHM")
+                                }
+                            } catch (rollbackException: Exception) {
+                                registraErrore(rollbackException)
+                            }
+                        }
+
+                        if(erroreRollback != null) {
+                            throw IllegalStateException(
+                                "Ripristino fallito e impossibile completare il rollback",
+                                erroreRollback
+                            )
                         }
                     }
-
-                    if (nuovaMusicaInstallata) {
-                        try {
-                            if (!cartellaMusicaOriginale.deleteRecursively()) {
-                                throw IllegalStateException("Impossibile eliminare la nuova cartella musicale")
-                            }
-                        } catch (rollbackException: Exception) {
-                            registraErrore(rollbackException)
-                        }
-                    }
-
-                    if (vecchioDatabaseSpostato) {
-                        try {
-                            if (!databaseTemporaneo.renameTo(databaseOriginale)) {
-                                throw IllegalStateException("Impossibile recuperare il vecchio database")
-                            }
-                        } catch (rollbackException: Exception) {
-                            registraErrore(rollbackException)
-                        }
-                    }
-
-                    if (vecchiaMusicaSpostata) {
-                        try {
-                            if (!cartellaMusicaTemporanea.renameTo(cartellaMusicaOriginale)) {
-                                throw IllegalStateException("Impossibile recuperare la vecchia cartella musicale")
-                            }
-                        } catch (rollbackException: Exception) {
-                            registraErrore(rollbackException)
-                        }
-                    }
-
-                    if (vecchioWalSpostato) {
-                        try {
-                            if (walOriginale.exists() && !walOriginale.delete()) {
-                                throw IllegalStateException("Impossibile eliminare il nuovo file WAL")
-                            }
-
-                            if (!walTemporaneo.renameTo(walOriginale)) {
-                                throw IllegalStateException("Impossibile recuperare il vecchio file WAL")
-                            }
-                        } catch (rollbackException: Exception) {
-                            registraErrore(rollbackException)
-                        }
-                    }
-
-                    if (vecchioShmSpostato) {
-                        try {
-                            if (shmOriginale.exists() && !shmOriginale.delete()) {
-                                throw IllegalStateException("Impossibile eliminare il nuovo file SHM")
-                            }
-
-                            if (!shmTemporaneo.renameTo(shmOriginale)) {
-                                throw IllegalStateException("Impossibile recuperare il vecchio file SHM")
-                            }
-                        } catch (rollbackException: Exception) {
-                            registraErrore(rollbackException)
-                        }
-                    }
-
-                    if(erroreRollback != null) {
-                        throw IllegalStateException(
-                            "Ripristino fallito e impossibile completare il rollback",
-                            erroreRollback
-                        )
-                    }
-
                     throw e
                 }
 
-                /*if (!cartellaMusicaTemporanea.deleteRecursively()) {
-                    throw IllegalStateException("Impossibile eliminare la vecchia cartella musicale")
-                }
+                runCatching {
+                    cartellaMusicaTemporanea.deleteRecursively()
 
-                if (databaseTemporaneo.exists() && !databaseTemporaneo.delete()) {
-                    throw IllegalStateException("Impossibile eliminare il vecchio database")
-                }
+                    if (databaseTemporaneo.exists()) {
+                        databaseTemporaneo.delete()
+                    }
 
-                if (walTemporaneo.exists() && !walTemporaneo.delete()) {
-                    throw IllegalStateException("Impossibile eliminare il vecchio WAL")
-                }
+                    if (walTemporaneo.exists()) {
+                        walTemporaneo.delete()
+                    }
 
-                if (shmTemporaneo.exists() && !shmTemporaneo.delete()) {
-                    throw IllegalStateException("Impossibile eliminare il vecchio SHM")
-                }*/
-                
+                    if(shmTemporaneo.exists()) {
+                        shmTemporaneo.delete()
+                    }
+                }
             } finally {
                 cartellaTemporanea.deleteRecursively()
             }

@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun RipristinoScreen(
+    percentuale: Int?,
     annullaRipristino: () -> Unit
 ) {
     Column (
@@ -30,7 +31,23 @@ fun RipristinoScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        CircularProgressIndicator()
+        if (percentuale != null){
+            LinearProgressIndicator(
+                progress = {
+                    (percentuale ?: 0) / 100f
+                }
+            )
+
+            Text(
+                text = "${percentuale ?: 0}%"
+            )
+        } else {
+            LinearProgressIndicator()
+
+            Text(
+                text = "Preparazione del ripristino..."
+            )
+        }
 
         Spacer(modifier = Modifier.height(8.dp))
 

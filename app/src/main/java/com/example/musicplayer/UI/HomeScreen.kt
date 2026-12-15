@@ -42,7 +42,8 @@ fun HomeScreen(
     viewModel: MusicPlayerViewModel,
     onImportaCanzone: () -> Unit,
     onImportaAlbum: () -> Unit,
-    onCreaBackup: () -> Unit
+    onCreaBackup: () -> Unit,
+    onAvviaRipristino: () -> Unit
 ) {
     var mostraOperazioneRiuscita by remember { mutableStateOf(false) }
     var mostraOperazioneNonRiuscita by remember { mutableStateOf(false) }
@@ -526,6 +527,14 @@ fun HomeScreen(
                         ) {
                             Text("Crea Backup")
                         }
+
+                        Button(
+                            onClick = {
+                                onAvviaRipristino()
+                            }
+                        ) {
+                            Text("Avvia ripristino")
+                        }
                     }
 
                     if(viewModel.importazioneInCorso.value) {
@@ -561,7 +570,8 @@ fun HomeScreen(
                         )
                     } else if (viewModel.ripristinoInCorso.value) {
                         RipristinoScreen(
-                            annullaRipristino = {}
+                            percentuale = viewModel.percentualeRipristino.value,
+                            annullaRipristino = { viewModel.annullaRipristino() }
                         )
                     }
                 }

@@ -128,6 +128,19 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
         }
     }
 
+    val selettoreBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+
+            viewModel.ripristinoBackup(uri)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -169,6 +182,9 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
                 if(uri != null) {
                     viewModel.creaBackup(uri)
                 }
+            },
+            onAvviaRipristino = {
+                selettoreBackup.launch(arrayOf("application/zip"))
             }
         )
     }
