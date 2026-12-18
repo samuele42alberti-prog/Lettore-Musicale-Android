@@ -7,8 +7,11 @@ import com.example.musicplayer.backup.BloccoBackup
 import java.time.LocalDate
 import java.time.ZoneId
 
+import java.io.File
+
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CancellationException
 
 import androidx.room.withTransaction
 
@@ -160,13 +163,16 @@ class MusicRepository (
     }
 
     //ESTERNA
-    suspend fun eliminaAlbumCompleto(id: Long): Boolean {
+    suspend fun eliminaAlbumCompleto(id: Long): Pair<Boolean, List<String>> {
         return BloccoBackup.mutex.withLock {
+            val listaFile = mutableListOf<String>()
             try {
                 database.withTransaction {
                     val canzoni = trovaCanzoniAlbumInterna(id)
 
                     canzoni.forEach{ canzone ->
+                        listaFile.add(canzone.percorsoFile)
+
                         eliminaAscolto(canzone.id)
                         eliminaCanzoneArtista(canzone.id)
                         eliminaCanzone(canzone.id)
@@ -176,9 +182,11 @@ class MusicRepository (
                     eliminaAlbum(id)
                 }
 
-                true
-            } catch( e: Exception) {
-                false
+                Pair(true, listaFile)
+            } catch (e: CancellationException) {
+                throw e
+            } catch ( e: Exception) {
+                Pair(false, emptyList())
             } 
         }
     }
@@ -468,42 +476,41 @@ class MusicRepository (
     //IMPORTAZIONE
 
     //ESTERNA
-    suspend fun importaCanzone(
-        metadati: MetadatiCanzone,
-        albumId: Long?,
-        artistiId: List<Long>
-    ): Long {
-        return BloccoBackup.mutex.withLock {
-            inserisciCanzone(
-                metadati.titolo,
-                metadati.durata,
-                metadati.percorsoFile,
-                metadati.artista,
-                artistiId,
-                albumId,
-                metadati.numeroTraccia
-            )
-        }
-    }
-
-    //ESTERNA
     suspend fun importaAlbum(
         albumProposto: String, 
         artistiId: List<Long>,
         generiSelezionati: List<Genere>,
         copertinaImportata: String?,
         anno: Int,
-        tipoAlbum: TipoAlbum
-    ): Long? {
-        return BloccoBackup.mutex.withLock {
-            val albumId = inserisciAlbum(albumProposto, artistiId, copertinaImportata, anno, tipoAlbum)
+        tipoAlbum: TipoAlbum,
+        canzoni: List<MetadatiCanzone>
+    ) {
+        BloccoBackup.mutex.withLock {
+            database.withTransaction {
+                val albumId = inserisciAlbum(albumProposto, artistiId, copertinaImportata, anno, tipoAlbum)
 
-            generiSelezionati.forEach { genere ->
-                inserisciAlbumGenere(albumId, genere.id)
+                generiSelezionati.forEach { genere ->
+                    inserisciAlbumGenere(albumId, genere.id)
+                }
+
+                canzoni.forEach { metadati ->
+                    inserisciCanzone(
+                        metadati.titolo,
+                        metadati.durata,
+                        metadati.percorsoFile,
+                        metadati.artista,
+                        artistiId,
+                        albumId,
+                        metadati.numeroTraccia
+                    )
+                }
             }
-
-            albumId
         }
+    }
+
+    //ESTERNA
+    suspend fun tuttiIPercorsiFile(): List<String> {
+            return canzoneDao.tuttiIPercorsiFile() + albumDao.tuttiIPercorsiCopertine()
     }
 
     //CODA SALVATA

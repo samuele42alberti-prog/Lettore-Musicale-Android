@@ -32,6 +32,12 @@ interface CanzoneDao {
     suspend fun cercaPerPercorso(percorsoFile: String): Canzone?
 
     @Query("""
+        SELECT percorsoFile
+        FROM canzoni
+    """)
+    suspend fun tuttiIPercorsiFile(): List<String>
+
+    @Query("""
         SELECT * FROM canzoni
         WHERE id = :id
         LIMIT 1

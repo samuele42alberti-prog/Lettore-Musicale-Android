@@ -4,6 +4,8 @@ import android.os.Bundle
 import android.content.ContentValues
 import android.provider.MediaStore
 import android.os.Environment
+import android.media.MediaMetadataRetriever
+import android.content.Intent
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,17 +25,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 
-import android.media.MediaMetadataRetriever
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+import androidx.documentfile.provider.DocumentFile
 
 import com.example.musicplayer.model.MetadatiCanzone
 
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 
-import android.content.Intent
-
-import androidx.documentfile.provider.DocumentFile
-
-import androidx.lifecycle.viewmodel.compose.viewModel
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
@@ -79,16 +82,34 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
                 flags
             )
 
-            val metadatiOriginali = leggiMetaDati(uri, context)
+            scope.launch {
+                val copiati = mutableListOf<File>()
+                viewModel.caricamentoImportazione.value = true
 
-            val percorsoPrivato = copiaFileInPrivato(uri, context)
+                try {
+                    val metadati = withContext(Dispatchers.IO) {
+                        val metadatiOriginali = leggiMetaDati(uri, context)
 
-            val metadati = metadatiOriginali.copy(
-                percorsoFile = percorsoPrivato
-            )
+                        val percorsoPrivato = copiaFileInPrivato(uri, context)
 
-            viewModel.impostaMetadatiFile(metadati)
-            viewModel.importazioneInCorso.value = true
+                        copiati.add(File(context.filesDir, percorsoPrivato))
+
+                        metadatiOriginali.copy(
+                            percorsoFile = percorsoPrivato
+                        )
+                    }
+
+                    viewModel.fileImportati.value += copiati
+                    viewModel.impostaMetadatiFile(metadati)
+                    viewModel.importazioneInCorso.value = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    copiati.forEach { it.delete() }
+                } finally {
+                    viewModel.caricamentoImportazione.value = false
+                }
+            }
         }
     }
 
@@ -103,27 +124,41 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
                 flags
             )
 
-            val fileAudio = trovaFileAudio(uri, context)
-
             scope.launch {
-                val listaMetadati = mutableListOf<MetadatiCanzone>()
+                val copiati = mutableListOf<File>()
+                viewModel.caricamentoImportazione.value = true
 
-                fileAudio.forEachIndexed { indice, canzone ->
-                    val metadatiOriginali = leggiMetaDati(canzone.uri, context)
+                try {
+                    val listaMetadati = withContext(Dispatchers.IO) {
+                        trovaFileAudio(uri, context).mapIndexed { indice, canzone ->
+                            val originali = leggiMetaDati(canzone.uri, context)
+                            val percorso = copiaFileInPrivato(canzone.uri, context)
+                            copiati.add(File(context.filesDir, percorso))
 
-                    val percorsoPrivato = copiaFileInPrivato(canzone.uri, context)
+                            originali.copy(
+                                percorsoFile = percorso,
+                                numeroTraccia = indice + 1
+                            )
+                        }
+                    }
 
-                    val metadati = metadatiOriginali.copy(
-                        percorsoFile = percorsoPrivato,
-                        numeroTraccia = indice + 1
-                    )
-
-                    listaMetadati.add(metadati)
+                    viewModel.fileImportati.value += copiati
+                    try {
+                        viewModel.impostaMetadatiCartella(listaMetadati, uri)
+                        viewModel.importazioneInCorso.value = true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        viewModel.annullaImportazione()
+                    }
+                    
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    copiati.forEach { it.delete() }
+                } finally {
+                    viewModel.caricamentoImportazione.value = false
                 }
-
-                viewModel.impostaMetadatiCartella(listaMetadati, uri)
-
-                viewModel.importazioneInCorso.value = true
             }
         }
     }

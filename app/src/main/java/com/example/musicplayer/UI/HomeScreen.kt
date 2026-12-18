@@ -32,6 +32,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.ui.zIndex
 
 import kotlinx.coroutines.launch
 
@@ -235,368 +240,388 @@ fun HomeScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(2.dp)
-    ) {
-        if(viewModel.stackSchermate.lastOrNull() == SchermataSecondaria.CODA) {
-            ListaCoda(
-                canzoni = viewModel.canzoniInCoda.value,
-                indiceCorrente = viewModel.indiceCorrente.value,
-                albums = viewModel.album.value,
-                artistiCanzoni = viewModel.artistiCanzoniCoda.value,
-                lunghezzaCodaPrioritaria = if(viewModel.canzoniInCodaPrioritaria.isNotEmpty()) {
-                    viewModel.canzoniInCodaPrioritaria.size
-                } else {
-                    null
-                },
-                onCanzoneClick = { 
-                    val elemento = viewModel.trovaCanzoneInCodaDaIndice(it)
-                    viewModel.riproduciDaCoda(elemento.canzone, it)
-                },
-                onMaggioriInformazioni = { viewModel.canzonePremuta(it) },
-                onIndietroSchermata = { 
-                    scope.launch {
-                        viewModel.tornaIndietroSchermata()
-                        viewModel.tornaIndietroSchermata()
-                    };
-                },
-                onApriPlayer = { 
-                    scope.launch {
-                        viewModel.tornaIndietroSchermata()
-                    }
-                 },
-                onCodaModificata = { vecchioIndice, nuovoIndice ->
-                    viewModel.spostaCanzone(vecchioIndice, nuovoIndice)
-                },
-                onCancellaDaCoda = { viewModel.cancellaCanzoneDaCoda(it) },
-                modifier = Modifier.weight(1f)
-            )
-            return
-        }
+    BackHandler(enabled = viewModel.caricamentoImportazione.value) {
+            
+    }
 
-        if(viewModel.stackSchermate.lastOrNull() == SchermataSecondaria.PLAYER) {
-            PlayerCompleto(
-                canzone = viewModel.canzoneSelezionata.value!!,
-                artisti = viewModel.artistiCanzoneAttuale.value!!,
-                album = viewModel.albumSelezionato.value,
-                riproducendo = viewModel.riproducendo.value,
-                onIndietro = { viewModel.indietro() },
-                onPlayPausa = { viewModel.playPausa() },
-                onAvanti = { viewModel.avanti() },
-                onIndietroSchermata = { 
-                    scope.launch {
-                        viewModel.tornaIndietroSchermata()
-                    }
-                 },
-                onApriCoda = { viewModel.apriSchermata(SchermataSecondaria.CODA) },
-                onApriArtista = { 
-                    scope.launch {
-                        viewModel.apriArtista(viewModel.artistiCanzoneAttuale.value[0])
-                        viewModel.stackSchermate.remove(SchermataSecondaria.PLAYER)
-                    } 
-                },
-                onApriAlbum = { 
-                    scope.launch {
-                        viewModel.apriAlbum(viewModel.albumSelezionato.value!!)
-                        viewModel.stackSchermate.remove(SchermataSecondaria.PLAYER)
-                    } 
-                },
-                viewModel = viewModel
-            )
-            return
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
 
-        if(viewModel.stackSchermate.lastOrNull() == SchermataSecondaria.ARTISTA) {
-            ArtistaScreen(
-                viewModel = viewModel,
-                artista = viewModel.artistaCliccato.value,
-                albumPiuRecente = viewModel.albumPiuRecente.value,
-                albumArtista = viewModel.albumArtista.value,
-                onIndietroSchermata = { 
-                    scope.launch {
-                        viewModel.tornaIndietroSchermata()
-                    }
-                },
-                onModificaArtista = { viewModel.onModificaArtista() },
-                onAnnullaModifica = { viewModel.annullaModificaArtista() },
-                onEliminaArtista = { 
-                    if(viewModel.eliminaArtista()) {
-                        mostraOperazioneRiuscita = true
-                    } else {
-                        mostraOperazioneNonRiuscita = true
-                    }
-                },
-                onAlbumClick = { 
-                    scope.launch {
-                        viewModel.apriAlbum(it)
-                    }
-                },
+        if (viewModel.caricamentoImportazione.value) {
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            )
-            return
+                    .fillMaxSize()
+                    .zIndex(1f)
+                    .background(Color.Black.copy(alpha = 0.5f))
+                    .pointerInput(Unit) {},
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
         }
 
-        if(viewModel.stackSchermate.lastOrNull() == SchermataSecondaria.ALBUM) {
-            CanzoniScreen(
-                viewModel = viewModel,
-                album = viewModel.albumCliccato.value,
-                onIndietroSchermata = { 
-                    scope.launch {
-                        viewModel.tornaIndietroSchermata()
-                    }
-                },
-                onModificaAlbum = { viewModel.onModificaAlbum() },
-                onAnnullaModifica = { viewModel.annullaModificaAlbum() },
-                onEliminaAlbum = { 
-                    val album = viewModel.albumCliccato.value
-
-                    if(album != null) {
-                        scope.launch {
-                            if(viewModel.eliminaAlbum(album)) {
-                                mostraOperazioneRiuscita = true
-                            } else {
-                                mostraOperazioneNonRiuscita = true
-                            }
-                        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(2.dp)
+        ) {
+            if(viewModel.stackSchermate.lastOrNull() == SchermataSecondaria.CODA) {
+                ListaCoda(
+                    canzoni = viewModel.canzoniInCoda.value,
+                    indiceCorrente = viewModel.indiceCorrente.value,
+                    albums = viewModel.album.value,
+                    artistiCanzoni = viewModel.artistiCanzoniCoda.value,
+                    lunghezzaCodaPrioritaria = if(viewModel.canzoniInCodaPrioritaria.isNotEmpty()) {
+                        viewModel.canzoniInCodaPrioritaria.size
                     } else {
-                        mostraOperazioneNonRiuscita = true
-                    }
-                },
-                onApriArtista = { 
-                    scope.launch {
-                        viewModel.apriArtista(it) 
-                    }
-                }
-            )
-            return
-        }
-
-        when (viewModel.schermataPrincipale.value) {
-            SchermataPrincipale.LIBRERIA -> {
-
-                Text(
-                    text = "Libreria",
-                    fontSize = 18.sp
-                )
-
-                IconButton(
-                    onClick = { viewModel.cambiaSchermata(SchermataPrincipale.CRONOLOGIA) },
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = "cronologia ascolti",
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = { 
-                        viewModel.cambiaSchermata(SchermataPrincipale.LISTA_ARTISTI);
-                        viewModel.azzeraPosizioneListaArtisti()
+                        null
                     },
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Groups,
-                        contentDescription = "lista artisti",
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
+                    onCanzoneClick = { 
+                        val elemento = viewModel.trovaCanzoneInCodaDaIndice(it)
+                        viewModel.riproduciDaCoda(elemento.canzone, it)
+                    },
+                    onMaggioriInformazioni = { viewModel.canzonePremuta(it) },
+                    onIndietroSchermata = { 
+                        scope.launch {
+                            viewModel.tornaIndietroSchermata()
+                            viewModel.tornaIndietroSchermata()
+                        };
+                    },
+                    onApriPlayer = { 
+                        scope.launch {
+                            viewModel.tornaIndietroSchermata()
+                        }
+                    },
+                    onCodaModificata = { vecchioIndice, nuovoIndice ->
+                        viewModel.spostaCanzone(vecchioIndice, nuovoIndice)
+                    },
+                    onCancellaDaCoda = { viewModel.cancellaCanzoneDaCoda(it) },
+                    modifier = Modifier.weight(1f)
+                )
+                return
+            }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    IconButton(
-                        onClick = { 
-                            viewModel.ordinaAlbumPerNome.value = true;
-                        },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SortByAlpha,
-                            contentDescription = "Ordine alfabetico",
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
+            if(viewModel.stackSchermate.lastOrNull() == SchermataSecondaria.PLAYER) {
+                PlayerCompleto(
+                    canzone = viewModel.canzoneSelezionata.value!!,
+                    artisti = viewModel.artistiCanzoneAttuale.value!!,
+                    album = viewModel.albumSelezionato.value,
+                    riproducendo = viewModel.riproducendo.value,
+                    onIndietro = { viewModel.indietro() },
+                    onPlayPausa = { viewModel.playPausa() },
+                    onAvanti = { viewModel.avanti() },
+                    onIndietroSchermata = { 
+                        scope.launch {
+                            viewModel.tornaIndietroSchermata()
+                        }
+                    },
+                    onApriCoda = { viewModel.apriSchermata(SchermataSecondaria.CODA) },
+                    onApriArtista = { 
+                        scope.launch {
+                            viewModel.apriArtista(viewModel.artistiCanzoneAttuale.value[0])
+                            viewModel.stackSchermate.remove(SchermataSecondaria.PLAYER)
+                        } 
+                    },
+                    onApriAlbum = { 
+                        scope.launch {
+                            viewModel.apriAlbum(viewModel.albumSelezionato.value!!)
+                            viewModel.stackSchermate.remove(SchermataSecondaria.PLAYER)
+                        } 
+                    },
+                    viewModel = viewModel
+                )
+                return
+            }
 
-                    IconButton(
-                        onClick = { 
-                            viewModel.ordinaAlbumPerNome.value = false;
-                        },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AccessTime,
-                            contentDescription = "Ordine aggiunta",
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                }
-
-                ListaAlbum(
-                    albums = viewModel.album.value,
-                    artistiAlbums = viewModel.artistiAlbums.value,
-                    canzoneSelezionata = viewModel.canzoneSelezionata.value,
+            if(viewModel.stackSchermate.lastOrNull() == SchermataSecondaria.ARTISTA) {
+                ArtistaScreen(
+                    viewModel = viewModel,
+                    artista = viewModel.artistaCliccato.value,
+                    albumPiuRecente = viewModel.albumPiuRecente.value,
+                    albumArtista = viewModel.albumArtista.value,
+                    onIndietroSchermata = { 
+                        scope.launch {
+                            viewModel.tornaIndietroSchermata()
+                        }
+                    },
+                    onModificaArtista = { viewModel.onModificaArtista() },
+                    onAnnullaModifica = { viewModel.annullaModificaArtista() },
+                    onEliminaArtista = { 
+                        if(viewModel.eliminaArtista()) {
+                            mostraOperazioneRiuscita = true
+                        } else {
+                            mostraOperazioneNonRiuscita = true
+                        }
+                    },
                     onAlbumClick = { 
                         scope.launch {
-                            viewModel.apriAlbum(it) 
+                            viewModel.apriAlbum(it)
                         }
                     },
-                    posizioneListaAlbum = viewModel.posizioneListaAlbum.value,
-                    offsetListaAlbum = viewModel.offsetListaAlbum.value,
-                    onPosizioneListaAlbumChange = { indice, offset ->
-                        viewModel.posizioneListaAlbum.value = indice
-                        viewModel.offsetListaAlbum.value = offset
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            SchermataPrincipale.RICERCA -> {
-                RicercaScreen(
-                    viewModel = viewModel,
-                    onCanzoneClick = { 
-                        viewModel.riproduci(it)
-                    },
-                    onAlbumClick = { 
-                        scope.launch{
-                            viewModel.apriAlbum(it) 
-                        }
-                    },
-                    onCanzonePremuta = {
-                        viewModel.canzonePremuta(it)
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            SchermataPrincipale.CRONOLOGIA -> {
-
-                ListaCronologia(
-                    ascoltiRecenti = viewModel.ascoltiRecentiMap,
-                    artistiCanzoni = viewModel.artistiCanzoniCronologia.value,
-                    albums = viewModel.album.value,
-                    onCanzoneClick = { 
-                        viewModel.riproduci(it)
-                    },
-                    onCanzonePremuta = { viewModel.canzonePremuta(it) },
-                    onIndietroSchermata = { 
-                        viewModel.cambiaSchermata(SchermataPrincipale.LIBRERIA)
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            SchermataPrincipale.IMPORTAZIONE -> {
-
-                Column(
                     modifier = Modifier
-                        .padding(2.dp)
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-
-                    if(!viewModel.importazioneInCorso.value && 
-                    !viewModel.backupInCorso.value &&
-                    !viewModel.ripristinoInCorso.value
-                    ) {
-                        Button(
-                            onClick = onImportaCanzone
-                        ) {
-                            Text("Importa Singolo")
-                        }
-
-                        Button(
-                            onClick = onImportaAlbum
-                        ) {
-                            Text("Importa Album")
-                        }
-
-                        Button(
-                            onClick = {
-                                onCreaBackup()
-                            }
-                        ) {
-                            Text("Crea Backup")
-                        }
-
-                        Button(
-                            onClick = {
-                                onAvviaRipristino()
-                            }
-                        ) {
-                            Text("Avvia ripristino")
-                        }
-                    }
-
-                    if(viewModel.importazioneInCorso.value) {
-                        FormImportazione(
-                            titolo = viewModel.titoloCanzoneImportata.value,
-                            album = viewModel.albumProposto.value,
-                            artisti = viewModel.artistiTrovati.value,
-                            artistiSelezionati = viewModel.artistiSelezionati.value,
-                            ricercaArtista = viewModel.ricercaArtista.value,
-                            onArtistaClick = { viewModel.cliccaArtista(it) },
-                            onRicercaArtistaChange = { 
-                                viewModel.aggiornaRicercaArtista(it)
-                            },
-                            onNuovoArtista = { viewModel.aggiungiArtista(it) },
-                            nuovoGenere = viewModel.nuovoGenere.value,
-                            generi = viewModel.generi.value,
-                            generiSelezionati = viewModel.generiSelezionati.value,
-                            copertina = viewModel.copertinaOriginaleImportata.value?.toString(),
-                            annoUscita = viewModel.annoUscita.value,
-                            onGenereClick = { viewModel.cliccaGenere(it) },
-                            onNuovoGenere = { viewModel.aggiungiGenere(it) },
-                            onAlbumChange = { viewModel.albumProposto.value = it },
-                            onGenereChange = { viewModel.nuovoGenere.value = it },
-                            onAnnoChange = { viewModel.annoUscita.value = it },
-                            onConferma = { viewModel.confermaImportazione() },
-                            onAnnulla = { viewModel.annullaImportazione() },
-                            errore = viewModel.erroreImportazione.value
-                        )
-                    } else if (viewModel.backupInCorso.value) {
-                        BackupScreen(
-                            percentuale = viewModel.percentualeBackup.value,
-                            annullaBackup = { viewModel.annullaBackup() }
-                        )
-                    } else if (viewModel.ripristinoInCorso.value) {
-                        RipristinoScreen(
-                            percentuale = viewModel.percentualeRipristino.value,
-                            annullaRipristino = { viewModel.annullaRipristino() }
-                        )
-                    }
-                }
+                )
+                return
             }
 
-            SchermataPrincipale.LISTA_ARTISTI -> {
-                ListaArtisti(
+            if(viewModel.stackSchermate.lastOrNull() == SchermataSecondaria.ALBUM) {
+                CanzoniScreen(
                     viewModel = viewModel,
-                    artisti = viewModel.artisti.value,
-                    onArtistaClick = { 
+                    album = viewModel.albumCliccato.value,
+                    onIndietroSchermata = { 
+                        scope.launch {
+                            viewModel.tornaIndietroSchermata()
+                        }
+                    },
+                    onModificaAlbum = { viewModel.onModificaAlbum() },
+                    onAnnullaModifica = { viewModel.annullaModificaAlbum() },
+                    onEliminaAlbum = { 
+                        val album = viewModel.albumCliccato.value
+
+                        if(album != null) {
+                            scope.launch {
+                                if(viewModel.eliminaAlbum(album)) {
+                                    mostraOperazioneRiuscita = true
+                                } else {
+                                    mostraOperazioneNonRiuscita = true
+                                }
+                            }
+                        } else {
+                            mostraOperazioneNonRiuscita = true
+                        }
+                    },
+                    onApriArtista = { 
                         scope.launch {
                             viewModel.apriArtista(it) 
                         }
-                    },
-                    onIndietroSchermata = { 
-                        viewModel.cambiaSchermata(SchermataPrincipale.LIBRERIA)
-                    },
-                    modifier = Modifier.weight(1f)
+                    }
                 )
+                return
             }
-        }
 
-        if(!viewModel.ripristinoInCorso.value && !viewModel.backupInCorso.value) {
-            MiniPlayerArea(viewModel)
-            MenuNavigazione(viewModel)
+            when (viewModel.schermataPrincipale.value) {
+                SchermataPrincipale.LIBRERIA -> {
+
+                    Text(
+                        text = "Libreria",
+                        fontSize = 18.sp
+                    )
+
+                    IconButton(
+                        onClick = { viewModel.cambiaSchermata(SchermataPrincipale.CRONOLOGIA) },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = "cronologia ascolti",
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { 
+                            viewModel.cambiaSchermata(SchermataPrincipale.LISTA_ARTISTI);
+                            viewModel.azzeraPosizioneListaArtisti()
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Groups,
+                            contentDescription = "lista artisti",
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        IconButton(
+                            onClick = { 
+                                viewModel.ordinaAlbumPerNome.value = true;
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SortByAlpha,
+                                contentDescription = "Ordine alfabetico",
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { 
+                                viewModel.ordinaAlbumPerNome.value = false;
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccessTime,
+                                contentDescription = "Ordine aggiunta",
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+
+                    ListaAlbum(
+                        albums = viewModel.album.value,
+                        artistiAlbums = viewModel.artistiAlbums.value,
+                        canzoneSelezionata = viewModel.canzoneSelezionata.value,
+                        onAlbumClick = { 
+                            scope.launch {
+                                viewModel.apriAlbum(it) 
+                            }
+                        },
+                        posizioneListaAlbum = viewModel.posizioneListaAlbum.value,
+                        offsetListaAlbum = viewModel.offsetListaAlbum.value,
+                        onPosizioneListaAlbumChange = { indice, offset ->
+                            viewModel.posizioneListaAlbum.value = indice
+                            viewModel.offsetListaAlbum.value = offset
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                SchermataPrincipale.RICERCA -> {
+                    RicercaScreen(
+                        viewModel = viewModel,
+                        onCanzoneClick = { 
+                            viewModel.riproduci(it)
+                        },
+                        onAlbumClick = { 
+                            scope.launch{
+                                viewModel.apriAlbum(it) 
+                            }
+                        },
+                        onCanzonePremuta = {
+                            viewModel.canzonePremuta(it)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                SchermataPrincipale.CRONOLOGIA -> {
+
+                    ListaCronologia(
+                        ascoltiRecenti = viewModel.ascoltiRecentiMap,
+                        artistiCanzoni = viewModel.artistiCanzoniCronologia.value,
+                        albums = viewModel.album.value,
+                        onCanzoneClick = { 
+                            viewModel.riproduci(it)
+                        },
+                        onCanzonePremuta = { viewModel.canzonePremuta(it) },
+                        onIndietroSchermata = { 
+                            viewModel.cambiaSchermata(SchermataPrincipale.LIBRERIA)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                SchermataPrincipale.IMPORTAZIONE -> {
+
+                    Column(
+                        modifier = Modifier
+                            .padding(2.dp)
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+
+                        if(!viewModel.importazioneInCorso.value && 
+                        !viewModel.backupInCorso.value &&
+                        !viewModel.ripristinoInCorso.value
+                        ) {
+                            Button(
+                                onClick = onImportaCanzone
+                            ) {
+                                Text("Importa Singolo")
+                            }
+
+                            Button(
+                                onClick = onImportaAlbum
+                            ) {
+                                Text("Importa Album")
+                            }
+
+                            Button(
+                                onClick = {
+                                    onCreaBackup()
+                                }
+                            ) {
+                                Text("Crea Backup")
+                            }
+
+                            Button(
+                                onClick = {
+                                    onAvviaRipristino()
+                                }
+                            ) {
+                                Text("Avvia ripristino")
+                            }
+                        }
+
+                        if(viewModel.importazioneInCorso.value) {
+                            FormImportazione(
+                                titolo = viewModel.titoloCanzoneImportata.value,
+                                album = viewModel.albumProposto.value,
+                                artisti = viewModel.artistiTrovati.value,
+                                artistiSelezionati = viewModel.artistiSelezionati.value,
+                                ricercaArtista = viewModel.ricercaArtista.value,
+                                onArtistaClick = { viewModel.cliccaArtista(it) },
+                                onRicercaArtistaChange = { 
+                                    viewModel.aggiornaRicercaArtista(it)
+                                },
+                                onNuovoArtista = { viewModel.aggiungiArtista(it) },
+                                nuovoGenere = viewModel.nuovoGenere.value,
+                                generi = viewModel.generi.value,
+                                generiSelezionati = viewModel.generiSelezionati.value,
+                                copertina = viewModel.copertinaOriginaleImportata.value?.toString(),
+                                annoUscita = viewModel.annoUscita.value,
+                                onGenereClick = { viewModel.cliccaGenere(it) },
+                                onNuovoGenere = { viewModel.aggiungiGenere(it) },
+                                onAlbumChange = { viewModel.albumProposto.value = it },
+                                onGenereChange = { viewModel.nuovoGenere.value = it },
+                                onAnnoChange = { viewModel.annoUscita.value = it },
+                                onConferma = { viewModel.confermaImportazione() },
+                                onAnnulla = { viewModel.annullaImportazione() },
+                                errore = viewModel.erroreImportazione.value
+                            )
+                        } else if (viewModel.backupInCorso.value) {
+                            BackupScreen(
+                                percentuale = viewModel.percentualeBackup.value,
+                                annullaBackup = { viewModel.annullaBackup() }
+                            )
+                        } else if (viewModel.ripristinoInCorso.value) {
+                            RipristinoScreen(
+                                percentuale = viewModel.percentualeRipristino.value,
+                                annullaRipristino = { viewModel.annullaRipristino() }
+                            )
+                        }
+                    }
+                }
+
+                SchermataPrincipale.LISTA_ARTISTI -> {
+                    ListaArtisti(
+                        viewModel = viewModel,
+                        artisti = viewModel.artisti.value,
+                        onArtistaClick = { 
+                            scope.launch {
+                                viewModel.apriArtista(it) 
+                            }
+                        },
+                        onIndietroSchermata = { 
+                            viewModel.cambiaSchermata(SchermataPrincipale.LIBRERIA)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            if(!viewModel.ripristinoInCorso.value && !viewModel.backupInCorso.value) {
+                MiniPlayerArea(viewModel)
+                MenuNavigazione(viewModel)
+            }
         }
     }
 }

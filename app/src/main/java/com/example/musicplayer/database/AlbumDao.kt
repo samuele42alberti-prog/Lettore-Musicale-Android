@@ -30,6 +30,13 @@ interface AlbumDao {
     fun osservaPerData(): Flow<List<Album>>
 
     @Query("""
+        SELECT percorsoCopertina 
+        FROM album
+        WHERE percorsoCopertina IS NOT NULL
+    """)
+    suspend fun tuttiIPercorsiCopertine(): List<String>
+
+    @Query("""
         UPDATE album
         SET titolo = :titolo
         WHERE id = :id
