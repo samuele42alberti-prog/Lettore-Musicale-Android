@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material3.CircularProgressIndicator
 
 import androidx.lifecycle.viewmodel.compose.viewModel
 
@@ -176,51 +178,60 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(
-                top = 0.dp,
-                bottom = 0.dp,
-                start = 10.dp,
-                end = 10.dp
-            ),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "Music Player",
-            style = MaterialTheme.typography.headlineMedium
-        )
+    Box(modifier = Modifier.fillMaxSize()) {
 
-        HomeScreen(
-            viewModel,
-            onImportaCanzone = { selettoreFile.launch(arrayOf("audio/*")) },
-            onImportaAlbum = { selettoreCartella.launch(null) },
-            onCreaBackup = {
-                val values = ContentValues().apply{
-                    val dataOra = java.text.SimpleDateFormat(
-                        "yyyy-MM-dd_HH-mm-ss",
-                        java.util.Locale.ITALY
-                    ).format(java.util.Date())
+        Column(
+            modifier = Modifier
+                .fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Music Player",
+                style = MaterialTheme.typography.headlineMedium
+            )
 
-                    put(MediaStore.Downloads.DISPLAY_NAME, "LettoreMusicale_Backup_$dataOra.zip")
-                    put(MediaStore.Downloads.MIME_TYPE, "application/zip")
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            HomeScreen(
+                viewModel,
+                onImportaCanzone = { selettoreFile.launch(arrayOf("audio/*")) },
+                onImportaAlbum = { selettoreCartella.launch(null) },
+                onCreaBackup = {
+                    val values = ContentValues().apply{
+                        val dataOra = java.text.SimpleDateFormat(
+                            "yyyy-MM-dd_HH-mm-ss",
+                            java.util.Locale.ITALY
+                        ).format(java.util.Date())
+
+                        put(MediaStore.Downloads.DISPLAY_NAME, "LettoreMusicale_Backup_$dataOra.zip")
+                        put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    }
+
+                    val uri = context.contentResolver.insert(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        values
+                    )
+
+                    if(uri != null) {
+                        viewModel.creaBackup(uri)
+                    }
+                },
+                onAvviaRipristino = {
+                    selettoreBackup.launch(arrayOf("application/zip"))
                 }
+            )
+        }
 
-                val uri = context.contentResolver.insert(
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                    values
-                )
-
-                if(uri != null) {
-                    viewModel.creaBackup(uri)
-                }
-            },
-            onAvviaRipristino = {
-                selettoreBackup.launch(arrayOf("application/zip"))
+        if (viewModel.caricamentoImportazione.value) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.5f))
+                    .pointerInput(Unit) {},
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
             }
-        )
+        }
     }
 }
