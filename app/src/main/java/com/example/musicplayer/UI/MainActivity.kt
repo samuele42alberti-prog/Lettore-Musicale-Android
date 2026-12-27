@@ -146,7 +146,7 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
 
                     viewModel.fileImportati.value += copiati
                     try {
-                        viewModel.impostaMetadatiCartella(listaMetadati, uri)
+                        viewModel.impostaMetadatiCartella(listaMetadati, uri, null)
                         viewModel.importazioneInCorso.value = true
                     } catch (e: CancellationException) {
                         throw e
@@ -193,6 +193,7 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
 
             HomeScreen(
                 viewModel,
+                onApriDownload = { viewModel.apriSchermata(SchermataSecondaria.DOWNLOAD) },
                 onImportaCanzone = { selettoreFile.launch(arrayOf("audio/*")) },
                 onImportaAlbum = { selettoreCartella.launch(null) },
                 onCreaBackup = {

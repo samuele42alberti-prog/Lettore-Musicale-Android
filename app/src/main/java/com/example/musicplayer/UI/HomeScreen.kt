@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -40,6 +41,7 @@ import androidx.activity.compose.BackHandler
 @Composable
 fun HomeScreen(
     viewModel: MusicPlayerViewModel,
+    onApriDownload: () -> Unit,
     onImportaCanzone: () -> Unit,
     onImportaAlbum: () -> Unit,
     onCreaBackup: () -> Unit,
@@ -235,14 +237,14 @@ fun HomeScreen(
         }
     }
 
-    BackHandler(enabled = viewModel.caricamentoImportazione.value) {
-            
-    }
+    BackHandler(enabled = viewModel.caricamentoImportazione.value) { }
+
+    BackHandler(enabled = viewModel.downloadInCorso.value) { }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(2.dp)
+            .padding(horizontal = 6.dp)
     ) {
         if(viewModel.stackSchermate.lastOrNull() == SchermataSecondaria.CODA) {
             ListaCoda(
@@ -379,6 +381,31 @@ fun HomeScreen(
             return
         }
 
+        if (viewModel.stackSchermate.lastOrNull() == SchermataSecondaria.DOWNLOAD) {
+
+            if (!viewModel.downloadInCorso.value) {
+                FormDownload(
+                    onScarica = { url, playlist -> viewModel.scaricaAudio(url, playlist) }
+                )
+
+                viewModel.erroreDownload.value?.let { errore ->
+                    Text(
+                        text = errore,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            } else if (viewModel.downloadInCorso.value) {
+                DownloadScreen(
+                    percentuale = viewModel.percentualeDownload.value,
+                    playlist = viewModel.downloadPlaylist.value,
+                    videoCorrente = viewModel.videoPlaylistCorrente.value,
+                    videoTotale = viewModel.totaleVideoPlaylist.value,
+                    annullaDownload = { viewModel.annullaDownload() }
+                )
+            }
+            return
+        }
+
         when (viewModel.schermataPrincipale.value) {
             SchermataPrincipale.LIBRERIA -> {
 
@@ -512,6 +539,12 @@ fun HomeScreen(
                     !viewModel.backupInCorso.value &&
                     !viewModel.ripristinoInCorso.value
                     ) {
+                        Button(
+                            onClick = onApriDownload
+                        ) {
+                            Text("Scarica Da YouTube")
+                        }
+
                         Button(
                             onClick = onImportaCanzone
                         ) {

@@ -2,52 +2,100 @@ package com.example.musicplayer.download
 
 import java.io.File
 
+import android.net.Uri
+
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
-import com.yausername.youtubedl_android.YoutubeDLResponse
-import com.yausername.youtubedl_android.YoutubeDLException
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-import android.util.Log
-
 class YoutubeDownloadManager {
 
-    suspend fun scaricaAudio(url: String, cartellaOutput: File): YoutubeDLResponse? {
-        val richiesta = creaRichiesta(url, cartellaOutput) ?: return null
-        return scarica(richiesta)
-    }
+    private val regexPercentuale = Regex("""\[download\]\s+(\d+(?:\.\d+)?)%""")
 
-    fun creaRichiesta(url: String, cartellaOutput: File): YoutubeDLRequest? {
-        if(!preparaCartella(cartellaOutput)) return null
+    private val regexVideoPlaylist = Regex(
+        """Downloading item (\d+) of (\d+)"""
+    )
 
-        val richiesta = YoutubeDLRequest(url)
+    suspend fun scaricaAudio(
+        url: String, 
+        cartella: File,
+        processId: String,
+        playlist: Boolean,
+        onProgress: (Float) -> Unit,
+        onPlaylistProgress: (Int, Int) -> Unit
+    ): Pair<List<File>, File?> = withContext(Dispatchers.IO) {
+        cartella.deleteRecursively()
 
-        richiesta.addOption("-o", "${cartellaOutput.absolutePath}/%(title)s.%(ext)s")
+        if (!cartella.mkdirs()) {
+            throw IllegalStateException("Impossibile creare la cartella temporanea")
+        }
 
-        richiesta.addOption("-x")
-        richiesta.addOption("--audio-format", "mp3")
+        val prefisso = if (playlist) "%(playlist_index)03d - " else ""
 
-        return richiesta
-    }
+        val urlDownload = if (playlist) {
+            val playlistId = Uri.parse(url).getQueryParameter("list")
+                ?: throw IllegalStateException("Inserisci il link di una playlist YouTube")
 
-    suspend fun scarica(richiesta: YoutubeDLRequest): YoutubeDLResponse? {
-        return withContext(Dispatchers.IO) {
-            try {
-                YoutubeDL.getInstance().execute(richiesta)
-            } catch (e: YoutubeDLException) {
-                Log.e("YoutubeDownload", "Errore durante il download", e)
-                null
+            "https://www.youtube.com/playlist?list=$playlistId"
+        } else {
+            url
+        }
+
+        val richiesta = YoutubeDLRequest(urlDownload).apply {
+            addOption("-o", "${cartella.absolutePath}/$prefisso%(title).100s.%(ext)s")
+            addOption("-x")
+            addOption("--audio-format", "mp3")
+            addOption("--audio-quality", "0")
+            addOption("--embed-metadata")
+            addOption("--restrict-filenames")
+            addOption(if (playlist) "--yes-playlist" else "--no-playlist")
+            addOption("--write-thumbnail")
+            addOption("--convert-thumbnails", "jpg")
+
+            if (playlist) {
+                addOption("--ignore-errors")
+
+                addOption("-o", "thumbnail:")
+
+                addOption("-o", "pl_thumbnail:${cartella.absolutePath}/copertina.%(ext)s")
+            } else {
+                addOption("-o", "thumbnail:${cartella.absolutePath}/copertina.%(ext)s")
             }
         }
-    }
 
-    private fun preparaCartella(cartella: File): Boolean {
-        if(!cartella.exists()) {
-            return cartella.mkdirs()
+        YoutubeDL.getInstance().execute(richiesta, processId) { progress, _, line ->
+
+            val risultato = regexVideoPlaylist.find(line ?: "")
+
+            if (risultato != null) {
+                val videoCorrente = risultato.groupValues[1].toInt()
+                val totaleVideo = risultato.groupValues[2].toInt()
+
+                onPlaylistProgress(videoCorrente, totaleVideo)
+            }
+
+            val percentuale = regexPercentuale
+                .find(line ?: "")
+                ?.groupValues?.get(1)
+                ?.toFloatOrNull()
+
+            val valore = percentuale ?: progress.takeIf { it >= 0f }
+            if (valore != null) onProgress(valore)
         }
 
-        return cartella.isDirectory
+        val files = cartella.listFiles { file -> file.extension == "mp3"}
+            ?.sortedBy { it.name }
+            ?: emptyList()
+
+        val copertina = File(cartella, "copertina.jpg")
+            .takeIf { it.exists() }
+
+        Pair(files, copertina)
+    }
+
+    fun annulla(processId: String) {
+        YoutubeDL.getInstance().destroyProcessById(processId)
     }
 }

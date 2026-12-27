@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import android.content.Intent
 import android.os.Process
+import android.util.Log
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
@@ -57,6 +58,8 @@ import java.io.File
 
 import java.util.UUID
 
+import com.yausername.youtubedl_android.YoutubeDL
+
 enum class SchermataPrincipale {
     LIBRERIA,
     RICERCA,
@@ -69,7 +72,8 @@ enum class SchermataSecondaria {
     ALBUM,
     ARTISTA,
     PLAYER,
-    CODA
+    CODA,
+    DOWNLOAD
 }
 
 data class ElementoCoda(val uid: Long, val canzone: Canzone)
@@ -119,8 +123,19 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     var downloadInCorso = mutableStateOf(false)
         private set
 
+    var downloadPlaylist = mutableStateOf(false)
+        private set
+
     var erroreDownload = mutableStateOf<String?>(null)
         private set
+
+    var percentualeDownload = mutableStateOf(0)
+
+    private val idDownload = "download_youtube"
+    private var downloadAnnullato = false
+
+    val videoPlaylistCorrente = mutableStateOf(0)
+    val totaleVideoPlaylist = mutableStateOf(0)
 
     //SLIDER
     var trascinandoSlider = mutableStateOf(false)
@@ -356,7 +371,7 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     }
 
     fun creaBackup(destinazione: Uri) {
-        if(backupInCorso.value || ripristinoInCorso.value) return
+        if(backupInCorso.value || ripristinoInCorso.value || downloadInCorso.value) return
 
         percentualeBackup.value = null
         
@@ -555,7 +570,7 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     }
 
     fun ripristinoBackup(origine: Uri) {
-        if(ripristinoInCorso.value || backupInCorso.value) return
+        if(ripristinoInCorso.value || backupInCorso.value || downloadInCorso.value) return
 
         percentualeRipristino.value = null
         
@@ -746,24 +761,122 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         salvaCoda()
     }
 
-    suspend fun scaricaAudio(url: String, cartellaOutput: File) {
-        if(downloadInCorso.value) return
+    fun scaricaAudio(url: String, playlist: Boolean) {
+        if(downloadInCorso.value || backupInCorso.value ||
+            ripristinoInCorso.value || importazioneInCorso.value) return
 
         viewModelScope.launch {
+            val app = getApplication<Application>()
+            val temp = File(app.cacheDir, "download_temp")
+            val spostati = mutableListOf<File>()
+
+            downloadAnnullato = false
             downloadInCorso.value = true
+            percentualeDownload.value = 0
+            videoPlaylistCorrente.value = 0
+            totaleVideoPlaylist.value = 0
             erroreDownload.value = null
 
-            try {
-                val risultato = downloadManager.scaricaAudio(url, cartellaOutput)
-                
-                if(risultato == null) {
-                    erroreDownload.value = "Download non riuscito"
-                }
-            } catch (e: Exception) {
-                erroreDownload.value = e.message ?: "Errore durante il download"
-            } finally {
-                downloadInCorso.value = false
+            if(playlist) {
+                downloadPlaylist.value = true
             }
+
+            try {
+                suspend fun scarica() = downloadManager.scaricaAudio(
+                    url, temp, idDownload, playlist,
+                    onProgress = { percentualeDownload.value = it.toInt() },
+                    onPlaylistProgress = { corrente, totale ->
+                        videoPlaylistCorrente.value = corrente
+                        totaleVideoPlaylist.value = totale
+                    }
+                )
+
+                val risultato = try {
+                    scarica()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (downloadAnnullato) throw e
+
+                    if (aggiornaYoutubeDL()) {
+                        if (downloadAnnullato) throw e
+
+                        scarica()
+                    } else throw e
+                }
+
+                val scaricati = risultato.first
+                val copertina = risultato.second
+
+                if (downloadAnnullato) throw IllegalStateException("Download annullato")
+
+                if (scaricati.isEmpty()) throw IllegalStateException("Nessun file scaricato")
+                
+                val metadati = withContext(Dispatchers.IO) {
+                    val musica = File(app.filesDir, "musica").also { it.mkdirs() }
+
+                    scaricati.mapIndexed { indice, file ->
+                        val originali = leggiMetaDati(Uri.fromFile(file), app)
+                        val nome = "${UUID.randomUUID()}.mp3"
+                        val destinazione = File(musica, nome)
+
+                        if (!file.renameTo(destinazione)) {
+                            file.copyTo(destinazione)
+                            file.delete()
+                        }
+                        spostati.add(destinazione)
+
+                        originali.copy(
+                            percorsoFile = "musica/$nome",
+                            numeroTraccia = indice + 1
+                        )
+                    }
+                }
+
+                fileImportati.value += spostati
+                
+                if (playlist) {
+                    impostaMetadatiCartella(metadati, null, copertina)
+                } else {
+                    impostaMetadatiFile(metadati.first())
+                }
+
+                importazioneInCorso.value = true
+                stackSchermate.remove(SchermataSecondaria.DOWNLOAD)
+                cambiaSchermata(SchermataPrincipale.IMPORTAZIONE)
+            } catch (e: CancellationException) {
+                spostati.forEach { it.delete() }
+                throw e
+            } catch (e: Exception) {
+                spostati.forEach { it.delete() }
+                if (!downloadAnnullato) {
+                    erroreDownload.value = e.message ?: "Download non riuscito"
+                }
+            } finally {
+                temp.deleteRecursively()
+                downloadInCorso.value = false
+                downloadPlaylist.value = false
+            }
+        }
+    }
+
+    fun annullaDownload() {
+        downloadAnnullato = true
+        downloadManager.annulla(idDownload)
+    }
+
+    private suspend fun aggiornaYoutubeDL(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            YoutubeDL.getInstance().updateYoutubeDL(
+                getApplication(),
+                YoutubeDL.UpdateChannel.STABLE
+            )
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("YoutubeDL", "Aggiornamento fallito", e)
+            false
         }
     }
 
@@ -1613,24 +1726,32 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         aggiornaRicercaArtista(ricercaArtista.value)
     }
 
-    fun impostaMetadatiCartella(metadati: List<MetadatiCanzone>, uriCartella: Uri) {
+    fun impostaMetadatiCartella(metadati: List<MetadatiCanzone>, uriCartella: Uri?, copertina: File?) {
 
-        val cartella = DocumentFile.fromTreeUri(
-            getApplication(),
-            uriCartella
-        )
+        val cartella = uriCartella?.let {
+            DocumentFile.fromTreeUri(getApplication(), it)
+        }
 
+        val context = getApplication<Application>()
+        
         if(cartella != null) {
             val percorsi = GestoreCopertine.trovaCopertina(cartella, getApplication())
-    
 
             if(percorsi != null) {
                 copertinaOriginaleImportata.value = Uri.parse(percorsi.first)
                 copertinaCopiaImportata.value = Uri.parse(percorsi.second)
 
-                val context = getApplication<Application>()
                 fileImportati.value += File(context.filesDir, percorsi.second)
             }
+        } else if (copertina != null) {
+            val nome = "${UUID.randomUUID()}.jpg"
+            val destinazione = File(context.filesDir, nome)
+            copertina.copyTo(destinazione, overwrite = true)
+
+            copertinaOriginaleImportata.value = Uri.fromFile(destinazione)
+            copertinaCopiaImportata.value = Uri.parse(nome)
+
+            fileImportati.value += destinazione
         }
 
         listaMetadati.value = metadati
