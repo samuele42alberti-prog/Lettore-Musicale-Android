@@ -6,7 +6,7 @@ import android.content.Context
 import androidx.documentfile.provider.DocumentFile
 
 object GestoreCopertine {
-    fun trovaCopertina(cartella: DocumentFile, context: Context): Pair<String, String>? {
+    fun trovaCopertina(cartella: DocumentFile, context: Context, viewModel: MusicPlayerViewModel): Pair<String, String>? {
         val immagini = cartella.listFiles()
             .filter { file ->
                 val nome = file.name?.lowercase() ?: return@filter false
@@ -27,7 +27,7 @@ object GestoreCopertine {
         
         val immagine = immagini.firstOrNull() ?: return null
 
-        val copiaPrivata = copiaFileInPrivato(immagine.uri, context)
+        val copiaPrivata = copiaFileInPrivato(immagine.uri, context, viewModel.idImportazione)
 
         return Pair(immagine.uri.toString(), copiaPrivata)
     }

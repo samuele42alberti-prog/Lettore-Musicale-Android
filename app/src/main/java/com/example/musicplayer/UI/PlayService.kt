@@ -74,7 +74,8 @@ class PlayerService : MediaSessionService() {
             database.ascoltoDao(),
             database.codaSalvataDao(),
             database.codaPrioritariaDao(),
-            database.statoPlayerDao()
+            database.statoPlayerDao(),
+            database.importazioneTemporaneaDao()
         )
 
         repository.salvaStatoPlayer(

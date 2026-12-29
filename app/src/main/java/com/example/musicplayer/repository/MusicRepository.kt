@@ -27,7 +27,8 @@ class MusicRepository (
     private val ascoltoDao: AscoltoDao,
     private val codaSalvataDao: CodaSalvataDao,
     private val codaPrioritariaDao: CodaPrioritariaDao,
-    private val statoPlayerDao: StatoPlayerDao
+    private val statoPlayerDao: StatoPlayerDao,
+    private val importazioneTemporaneaDao: ImportazioneTemporaneaDao
 ) {
     //COLLEGAMENTI
 
@@ -477,33 +478,108 @@ class MusicRepository (
 
     //ESTERNA
     suspend fun importaAlbum(
-        albumProposto: String, 
+        albumProposto: String,
         artistiId: List<Long>,
         generiSelezionati: List<Genere>,
         copertinaImportata: String?,
         anno: Int,
         tipoAlbum: TipoAlbum,
-        canzoni: List<MetadatiCanzone>
+        canzoni: List<MetadatiCanzone>,
+        cartellaImportazione: File,
+        cartellaMusica: File
     ) {
         BloccoBackup.mutex.withLock {
-            database.withTransaction {
-                val albumId = inserisciAlbum(albumProposto, artistiId, copertinaImportata, anno, tipoAlbum)
+            val filesDir = cartellaMusica.parentFile
+                ?: throw IllegalStateException("Percorso della libreria non valido")
 
-                generiSelezionati.forEach { genere ->
-                    inserisciAlbumGenere(albumId, genere.id)
+            cartellaMusica.mkdirs()
+
+            val fileSpostati = mutableListOf<Pair<File, File>>()
+
+            fun spostaFile(sorgente: File, destinazione: File) {
+                if (!sorgente.exists()) {
+                    throw IllegalStateException("File non trovato: ${sorgente.name}")
                 }
 
-                canzoni.forEach { metadati ->
-                    inserisciCanzone(
-                        metadati.titolo,
-                        metadati.durata,
-                        metadati.percorsoFile,
-                        metadati.artista,
+                if (destinazione.exists()) {
+                    throw IllegalStateException("Il file esiste già: ${destinazione.name}")
+                }
+
+                if (!sorgente.renameTo(destinazione)) {
+                    sorgente.copyTo(destinazione)
+                    sorgente.delete()
+                }
+
+                fileSpostati.add(sorgente to destinazione)
+            }
+
+            try {
+                val prefix = "importazioni/${cartellaImportazione.name}/"
+
+                val canzoniAggiornate = canzoni.map { metadati ->
+                    if (metadati.percorsoFile.startsWith(prefix)) {
+                        val sorgente = File(filesDir, metadati.percorsoFile)
+                        val destinazione = File(cartellaMusica, sorgente.name)
+
+                        spostaFile(sorgente, destinazione)
+
+                        metadati.copy(
+                            percorsoFile = "musica/${destinazione.name}"
+                        )
+                    } else {
+                        metadati
+                    }
+                }
+
+                val copertinaAggiornata = if (
+                    copertinaImportata?.startsWith(prefix) == true
+                ) {
+                    val sorgente = File(filesDir, copertinaImportata)
+                    val destinazione = File(cartellaMusica, sorgente.name)
+
+                    spostaFile(sorgente, destinazione)
+
+                    "musica/${destinazione.name}"
+                } else {
+                    copertinaImportata
+                }
+
+                database.withTransaction {
+                    val albumId = inserisciAlbum(
+                        albumProposto,
                         artistiId,
-                        albumId,
-                        metadati.numeroTraccia
+                        copertinaAggiornata,
+                        anno,
+                        tipoAlbum
                     )
+
+                    generiSelezionati.forEach { genere ->
+                        inserisciAlbumGenere(albumId, genere.id)
+                    }
+
+                    canzoniAggiornate.forEach { metadati ->
+                        inserisciCanzone(
+                            metadati.titolo,
+                            metadati.durata,
+                            metadati.percorsoFile,
+                            metadati.artista,
+                            artistiId,
+                            albumId,
+                            metadati.numeroTraccia
+                        )
+                    }
                 }
+            } catch (e: Exception) {
+                fileSpostati.asReversed().forEach { (sorgente, destinazione) ->
+                    if (destinazione.exists()) {
+                        if (!destinazione.renameTo(sorgente)) {
+                            destinazione.copyTo(sorgente, overwrite = true)
+                            destinazione.delete()
+                        }
+                    }
+                }
+
+                throw e
             }
         }
     }
@@ -586,5 +662,62 @@ class MusicRepository (
         return BloccoBackup.mutex.withLock {
             statoPlayerDao.leggi()
         }
+    }
+
+    //IMPORTAZIONE TEMPORANEA
+
+    //ESTERNA
+    suspend fun salvaImportazioneTemporanea(importazione: ImportazioneTemporanea) {
+        BloccoBackup.mutex.withLock {
+            importazioneTemporaneaDao.salva(importazione)
+        }
+    }
+
+    //ESTERNA
+    suspend fun completaImportazioneTemporanea(
+        id: String,
+        metadati: List<MetadatiCanzone>? = null,
+        percorsoCopertina: String? = null,
+        errore: String? = null
+    ) {
+        BloccoBackup.mutex.withLock {
+            val importazione = importazioneTemporaneaDao.cercaPerId(id)
+                ?: throw IllegalStateException("Importazione temporanea non trovata")
+
+            importazioneTemporaneaDao.salva(
+                importazione.copy(
+                    inCorso = false,
+                    errore = errore,
+                    metadatiCanzoni = metadati ?: importazione.metadatiCanzoni,
+                    percorsoCopertina = percorsoCopertina ?: importazione.percorsoCopertina
+                )
+            )
+        }
+    }
+
+    //ESTERNA
+    suspend fun recuperaImportazioneTemporanea(): ImportazioneTemporanea? {
+        return BloccoBackup.mutex.withLock {
+            importazioneTemporaneaDao.recupera()
+        }
+    }
+
+    //ESTERNA
+    suspend fun aggiornaCopertinaImportazioneTemporanea(id: String, copertina: String?) {
+        BloccoBackup.mutex.withLock {
+            importazioneTemporaneaDao.aggiornaCopertina(id, copertina)
+        }
+    }
+
+    //ESTERNA
+    suspend fun eliminaImportazioneTemporanea() {
+        BloccoBackup.mutex.withLock {
+            importazioneTemporaneaDao.eliminaTutte()
+        }
+    }
+
+    //INUTILIZZATA
+    fun osservaImportazioneTemporanea(): Flow<List<ImportazioneTemporanea>> {
+        return importazioneTemporaneaDao.osserva()
     }
 }

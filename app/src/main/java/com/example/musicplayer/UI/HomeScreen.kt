@@ -45,6 +45,7 @@ fun HomeScreen(
     onImportaCanzone: () -> Unit,
     onImportaAlbum: () -> Unit,
     onCreaBackup: () -> Unit,
+    onImportaCopertina: () -> Unit,
     onAvviaRipristino: () -> Unit
 ) {
     var mostraOperazioneRiuscita by remember { mutableStateOf(false) }
@@ -385,7 +386,7 @@ fun HomeScreen(
 
             if (!viewModel.downloadInCorso.value) {
                 FormDownload(
-                    onScarica = { url, playlist -> viewModel.scaricaAudio(url, playlist) }
+                    onScarica = { url -> viewModel.scaricaAudio(url) }
                 )
 
                 viewModel.erroreDownload.value?.let { errore ->
@@ -598,6 +599,7 @@ fun HomeScreen(
                             onAnnoChange = { viewModel.annoUscita.value = it },
                             onConferma = { viewModel.confermaImportazione() },
                             onAnnulla = { viewModel.annullaImportazione() },
+                            onCambiaCopertina = onImportaCopertina,
                             errore = viewModel.erroreImportazione.value
                         )
                     } else if (viewModel.backupInCorso.value) {

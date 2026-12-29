@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyListState
 
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.Observer
+import androidx.lifecycle.LiveData
 
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -31,6 +33,7 @@ import com.example.musicplayer.database.MusicDatabase
 import com.example.musicplayer.repository.MusicRepository
 import com.example.musicplayer.model.*
 import com.example.musicplayer.download.YoutubeDownloadManager
+import com.example.musicplayer.download.DownloadWorker
 import com.example.musicplayer.backup.*
 
 import kotlinx.coroutines.launch
@@ -101,6 +104,11 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
 
     private val ripristinoVerificato = CompletableDeferred<Unit>()
 
+    private val observerDownload = mutableMapOf<
+        UUID,
+        Pair<LiveData<WorkInfo>, Observer<WorkInfo>>
+    >()
+
     //BACKUP E RIPRISTINO
     var uriBackup = mutableStateOf<Uri?>(null)
 
@@ -169,6 +177,8 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     val lazyListStateListaArtisti = LazyListState()
 
     //IMPORTAZIONE ALBUM
+    var idImportazione = UUID.randomUUID().toString()
+
     val fileImportati = mutableStateOf<List<File>>(emptyList())
     var importazioneInCorso = mutableStateOf(false)
     var listaMetadati = mutableStateOf<List<MetadatiCanzone>>(emptyList())
@@ -273,6 +283,8 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
                 verificaRipristinoInCorso()
 
                 inizializzaRepository()
+
+                recuperaImportazioneTemporanea()
                 pulisciFileOrfani()
 
                 osservaAlbum()
@@ -312,6 +324,13 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     override fun onCleared() {
         mediaController?.removeListener(playerListener)
         mediaController?.release()
+
+        observerDownload.values.forEach { (liveData, observer) ->
+            liveData.removeObserver(observer)
+        }
+
+        observerDownload.clear()
+
         super.onCleared()
     }
 
@@ -330,7 +349,8 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
             database.ascoltoDao(),
             database.codaSalvataDao(),
             database.codaPrioritariaDao(),
-            database.statoPlayerDao()
+            database.statoPlayerDao(),
+            database.importazioneTemporaneaDao()
         )
     }
 
@@ -338,15 +358,103 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         BloccoBackup.mutex.withLock {
             val context = getApplication<Application>()
 
-            val cartella = File(context.filesDir, "musica")
-            val files = cartella.listFiles() ?: return@withLock
-
             val usati = repository.tuttiIPercorsiFile().toHashSet()
 
-            files.forEach { file ->
+            val cartella = File(context.filesDir, "musica")
+            cartella.listFiles()?.forEach { file ->
                 if ("musica/${file.name}" !in usati) file.delete()
             }
+
+            val cartellaImportazioni = File(context.filesDir, "importazioni")
+            val cartelle = cartellaImportazioni.listFiles() ?: emptyArray()
+
+            cartelle.forEach { file ->
+                if (file.name != idImportazione) {
+                    file.deleteRecursively()
+                }
+            }
         }
+    }
+
+    suspend fun recuperaImportazioneTemporanea() {
+        val importazione = repository.recuperaImportazioneTemporanea() ?: return
+
+        if (importazione.inCorso && importazione.idWorker != null) {
+            idImportazione = importazione.id
+            downloadInCorso.value = true
+            downloadPlaylist.value = importazione.playlist
+
+            osservaDownload(UUID.fromString(importazione.idWorker))
+            return
+        }
+
+        val context = getApplication<Application>()
+        
+        idImportazione = importazione.id
+
+        val cartella = File(
+            context.filesDir,
+            "importazioni/$idImportazione"
+        )
+
+        fileImportati.value = cartella.listFiles()
+            ?.filter { it.isFile }
+            ?: emptyList()
+
+        listaMetadati.value = importazione.metadatiCanzoni
+
+        if (importazione.tipoAlbum == TipoAlbum.ALBUM && listaMetadati.value.size > 1) {
+            impostaMetadatiCartella(
+                metadati = listaMetadati.value,
+                uriCartella = null,
+                copertina = null
+            )
+        } else if (listaMetadati.value.isNotEmpty()) {
+            impostaMetadatiFile(listaMetadati.value[0])
+        }
+
+        copertinaCopiaImportata.value = importazione.percorsoCopertina?.let {
+            Uri.parse(it)
+        }
+
+        copertinaOriginaleImportata.value = 
+            copertinaCopiaImportata.value?.let {
+                Uri.fromFile(File(context.filesDir, it.toString()))
+            }
+
+        erroreDownload.value = importazione.errore
+
+        importazioneInCorso.value = true
+        downloadInCorso.value = false
+        schermataPrincipale.value = SchermataPrincipale.IMPORTAZIONE
+    }
+
+    suspend fun salvaImportazioneTemporanea(
+        id: String,
+        origine: String, 
+        url: String?,
+        idWorker: String? = null
+    ) {
+        val artistiId = artistiSelezionati.value.map { it.id }
+
+        val importazione = ImportazioneTemporanea(
+            id = id,
+            idWorker = idWorker,
+            origine = origine,
+            url = url,
+            playlist = downloadPlaylist.value,
+            inCorso = downloadInCorso.value,
+            errore = erroreDownload.value,
+            metadatiCanzoni = listaMetadati.value,
+            tipoAlbum = tipoAlbum.value,
+            percorsoCopertina = copertinaCopiaImportata.value?.toString()
+        )
+
+        repository.salvaImportazioneTemporanea(importazione)
+    }
+
+    suspend fun eliminaImportazioneTemporanea() {
+        repository.eliminaImportazioneTemporanea()
     }
 
     private suspend fun osservaProgressoBackup(
@@ -761,14 +869,12 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         salvaCoda()
     }
 
-    fun scaricaAudio(url: String, playlist: Boolean) {
+    fun scaricaAudio(url: String) {
         if(downloadInCorso.value || backupInCorso.value ||
             ripristinoInCorso.value || importazioneInCorso.value) return
 
         viewModelScope.launch {
             val app = getApplication<Application>()
-            val temp = File(app.cacheDir, "download_temp")
-            val spostati = mutableListOf<File>()
 
             downloadAnnullato = false
             downloadInCorso.value = true
@@ -777,107 +883,134 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
             totaleVideoPlaylist.value = 0
             erroreDownload.value = null
 
-            if(playlist) {
-                downloadPlaylist.value = true
-            }
+            downloadPlaylist.value = downloadManager.isPlaylist(url)
+            idImportazione = UUID.randomUUID().toString()
 
             try {
-                suspend fun scarica() = downloadManager.scaricaAudio(
-                    url, temp, idDownload, playlist,
-                    onProgress = { percentualeDownload.value = it.toInt() },
-                    onPlaylistProgress = { corrente, totale ->
-                        videoPlaylistCorrente.value = corrente
-                        totaleVideoPlaylist.value = totale
-                    }
+                val cartella = File(app.filesDir, "importazioni/$idImportazione")
+
+                if(!cartella.mkdirs() && !cartella.isDirectory) {
+                    throw IllegalStateException("Impossibile creare la cartella temporanea")
+                }
+
+                val richiesta = OneTimeWorkRequestBuilder<DownloadWorker>()
+                    .setInputData(
+                        workDataOf(
+                            DownloadWorker.KEY_URL to url,
+                            DownloadWorker.KEY_ID_IMPORTAZIONE to idImportazione
+                        )
+                    )
+                    .build()
+
+                if (downloadPlaylist.value) {
+                    tipoAlbum.value = TipoAlbum.ALBUM
+                } else {
+                    tipoAlbum.value = TipoAlbum.SINGOLO
+                }
+
+                salvaImportazioneTemporanea(idImportazione, "YouTube", url, richiesta.id.toString())
+
+                WorkManager.getInstance(app).enqueueUniqueWork(
+                    "download_$idImportazione",
+                    ExistingWorkPolicy.KEEP,
+                    richiesta
                 )
 
-                val risultato = try {
-                    scarica()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (downloadAnnullato) throw e
-
-                    if (aggiornaYoutubeDL()) {
-                        if (downloadAnnullato) throw e
-
-                        scarica()
-                    } else throw e
-                }
-
-                val scaricati = risultato.first
-                val copertina = risultato.second
-
-                if (downloadAnnullato) throw IllegalStateException("Download annullato")
-
-                if (scaricati.isEmpty()) throw IllegalStateException("Nessun file scaricato")
-                
-                val metadati = withContext(Dispatchers.IO) {
-                    val musica = File(app.filesDir, "musica").also { it.mkdirs() }
-
-                    scaricati.mapIndexed { indice, file ->
-                        val originali = leggiMetaDati(Uri.fromFile(file), app)
-                        val nome = "${UUID.randomUUID()}.mp3"
-                        val destinazione = File(musica, nome)
-
-                        if (!file.renameTo(destinazione)) {
-                            file.copyTo(destinazione)
-                            file.delete()
-                        }
-                        spostati.add(destinazione)
-
-                        originali.copy(
-                            percorsoFile = "musica/$nome",
-                            numeroTraccia = indice + 1
-                        )
-                    }
-                }
-
-                fileImportati.value += spostati
-                
-                if (playlist) {
-                    impostaMetadatiCartella(metadati, null, copertina)
-                } else {
-                    impostaMetadatiFile(metadati.first())
-                }
-
-                importazioneInCorso.value = true
-                stackSchermate.remove(SchermataSecondaria.DOWNLOAD)
-                cambiaSchermata(SchermataPrincipale.IMPORTAZIONE)
-            } catch (e: CancellationException) {
-                spostati.forEach { it.delete() }
-                throw e
+                osservaDownload(richiesta.id)
             } catch (e: Exception) {
-                spostati.forEach { it.delete() }
-                if (!downloadAnnullato) {
-                    erroreDownload.value = e.message ?: "Download non riuscito"
-                }
-            } finally {
-                temp.deleteRecursively()
                 downloadInCorso.value = false
-                downloadPlaylist.value = false
+                erroreDownload.value = e.message ?: "Impossibile avviare il download"
             }
         }
+    }
+
+    private fun osservaDownload(id: UUID) {
+        if (observerDownload.containsKey(id)) return
+
+        val workManager = WorkManager.getInstance(getApplication<Application>())
+
+        val workLiveData = workManager.getWorkInfoByIdLiveData(id)
+
+        val observer = object : Observer<WorkInfo> {
+            override fun onChanged(info: WorkInfo) {
+
+                percentualeDownload.value = 
+                    info.progress.getInt(DownloadWorker.KEY_PERCENTUALE, 0)
+
+                videoPlaylistCorrente.value =
+                    info.progress.getInt(DownloadWorker.KEY_VIDEO_CORRENTE, 0)
+
+                totaleVideoPlaylist.value =
+                    info.progress.getInt(DownloadWorker.KEY_VIDEO_TOTALE, 0)
+
+                when (info.state) {
+                    WorkInfo.State.SUCCEEDED -> {
+                        observerDownload.remove(id)
+                        workLiveData.removeObserver(this)
+
+                        downloadInCorso.value = false
+                        downloadPlaylist.value = false
+                        percentualeDownload.value = 100
+
+                        viewModelScope.launch {
+                            recuperaImportazioneTemporanea()
+                        }
+                    }
+
+                    WorkInfo.State.FAILED -> {
+                        observerDownload.remove(id)
+                        workLiveData.removeObserver(this)
+
+                        val context = getApplication<Application>()
+
+                        val cartella = File(context.filesDir, "importazioni/$idImportazione")
+                        cartella.deleteRecursively()
+                        
+                        downloadInCorso.value = false
+                        downloadPlaylist.value = false
+
+                        erroreDownload.value =
+                            info.outputData.getString(DownloadWorker.KEY_ERRORE)
+                                ?: "Download non riuscito"
+
+                        viewModelScope.launch {
+                            eliminaImportazioneTemporanea()
+                        }
+                    }
+
+                    WorkInfo.State.CANCELLED -> {
+                        observerDownload.remove(id)
+                        workLiveData.removeObserver(this)
+
+                        val context = getApplication<Application>()
+
+                        val cartella = File(context.filesDir, "importazioni/$idImportazione")
+
+                        cartella.deleteRecursively()
+
+                        viewModelScope.launch {
+                            eliminaImportazioneTemporanea()
+                        }
+
+                        downloadInCorso.value = false
+                        downloadPlaylist.value = false
+                    }
+
+                    else -> Unit
+                }
+            }
+        }
+
+        observerDownload[id] = workLiveData to observer
+
+        workLiveData.observeForever(observer)
     }
 
     fun annullaDownload() {
         downloadAnnullato = true
-        downloadManager.annulla(idDownload)
-    }
-
-    private suspend fun aggiornaYoutubeDL(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            YoutubeDL.getInstance().updateYoutubeDL(
-                getApplication(),
-                YoutubeDL.UpdateChannel.STABLE
-            )
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e("YoutubeDL", "Aggiornamento fallito", e)
-            false
-        }
+        
+        WorkManager.getInstance(getApplication<Application>())
+            .cancelUniqueWork("download_$idImportazione")
     }
 
     suspend fun caricaStatoPlayer() {
@@ -1723,6 +1856,7 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         albumProposto.value = metadati.album ?: metadati.titolo
         titoloCanzoneImportata.value = metadati.titolo
         tipoAlbum.value = TipoAlbum.SINGOLO
+        annoUscita.value = metadati.anno?.toString() ?: ""
         aggiornaRicercaArtista(ricercaArtista.value)
     }
 
@@ -1735,7 +1869,7 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         val context = getApplication<Application>()
         
         if(cartella != null) {
-            val percorsi = GestoreCopertine.trovaCopertina(cartella, getApplication())
+            val percorsi = GestoreCopertine.trovaCopertina(cartella, getApplication(), this)
 
             if(percorsi != null) {
                 copertinaOriginaleImportata.value = Uri.parse(percorsi.first)
@@ -1744,8 +1878,10 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
                 fileImportati.value += File(context.filesDir, percorsi.second)
             }
         } else if (copertina != null) {
-            val nome = "${UUID.randomUUID()}.jpg"
+            val nome = "importazioni/$idImportazione/${UUID.randomUUID()}.jpg"
             val destinazione = File(context.filesDir, nome)
+            destinazione.parentFile?.mkdirs()
+
             copertina.copyTo(destinazione, overwrite = true)
 
             copertinaOriginaleImportata.value = Uri.fromFile(destinazione)
@@ -1769,12 +1905,44 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
             .eachCount()
             .maxByOrNull { it.value }
             ?.key
+
+        val annoPiuFrequente = metadati
+            .mapNotNull { it.anno }
+            .groupingBy { it }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.key
         
         albumProposto.value = albumPiuFrequente ?: ""
         ricercaArtista.value = artistaPiuFrequente ?: ""
         titoloCanzoneImportata.value = ""
         tipoAlbum.value = TipoAlbum.ALBUM
+        annoUscita.value = annoPiuFrequente?.toString() ?: ""
         aggiornaRicercaArtista(ricercaArtista.value)
+    }
+
+    fun cambiaCopertina(uri: Uri) {
+        val context = getApplication<Application>()
+
+        val vecchio = copertinaCopiaImportata.value?.toString()?.let { File(context.filesDir, it) }
+
+        fileImportati.value.find {
+            it == vecchio
+        }?.let {
+            it.delete()
+            fileImportati.value -= it
+        }
+        
+        val copertina = copiaFileInPrivato(uri, context, idImportazione)
+
+        copertinaOriginaleImportata.value = uri
+        copertinaCopiaImportata.value = Uri.parse(copertina)
+
+        fileImportati.value += File(context.filesDir, copertina)
+
+        viewModelScope.launch {
+            repository.aggiornaCopertinaImportazioneTemporanea(idImportazione, copertina)
+        }
     }
 
     fun confermaImportazione() {
@@ -1819,8 +1987,25 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
                     copertinaCopiaImportata.value?.toString(),
                     anno,
                     tipoAlbum.value,
-                    listaMetadati.value
+                    listaMetadati.value,
+                    cartellaImportazione = File(
+                        getApplication<Application>().filesDir,
+                        "importazioni/$idImportazione"
+                    ),
+                    cartellaMusica = File(
+                        getApplication<Application>().filesDir,
+                        "musica"
+                    )
                 )
+
+                repository.eliminaImportazioneTemporanea()
+
+                withContext(Dispatchers.IO) {
+                    File(
+                        getApplication<Application>().filesDir,
+                        "importazioni/$idImportazione"
+                    ).deleteRecursively()
+                }
 
                 albumCliccato.value = null
                 artistiAlbumCliccato.value = emptyList()
@@ -1828,7 +2013,7 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                erroreImportazione.value = "Errore durante l'importazione"
+                erroreImportazione.value = "Errore durante l'importazione: ${e.message}"
             }
         }
     }
@@ -1838,6 +2023,16 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
             file.delete()
         }
         pulisciDatiImportazione()
+
+        val context = getApplication<Application>()
+
+        if (idImportazione.isNotBlank()) {
+            File(context.filesDir, "importazioni/$idImportazione").deleteRecursively()
+        }
+
+        viewModelScope.launch {
+            eliminaImportazioneTemporanea()
+        }
     }
 
     fun pulisciDatiImportazione() {

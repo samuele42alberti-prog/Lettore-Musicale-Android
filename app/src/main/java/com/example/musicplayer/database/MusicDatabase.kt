@@ -6,18 +6,10 @@ import androidx.room.TypeConverters
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-import com.example.musicplayer.model.Artista
-import com.example.musicplayer.model.Album
-import com.example.musicplayer.model.Canzone
-import com.example.musicplayer.model.Genere
-import com.example.musicplayer.model.AlbumGenere
-import com.example.musicplayer.model.AlbumArtista
-import com.example.musicplayer.model.CanzoneArtista
-import com.example.musicplayer.model.Ascolto
-import com.example.musicplayer.model.CodaSalvata
-import com.example.musicplayer.model.CodaPrioritaria
-import com.example.musicplayer.model.StatoPlayer
+import com.example.musicplayer.model.*
 
 @TypeConverters(Converters::class)
 
@@ -33,9 +25,10 @@ import com.example.musicplayer.model.StatoPlayer
         Ascolto::class,
         CodaSalvata::class,
         CodaPrioritaria::class,
-        StatoPlayer::class
+        StatoPlayer::class,
+        ImportazioneTemporanea::class
     ],
-    version = 12
+    version = 15
 )
 abstract class MusicDatabase : RoomDatabase() {
 
@@ -61,6 +54,8 @@ abstract class MusicDatabase : RoomDatabase() {
 
     abstract fun statoPlayerDao(): StatoPlayerDao
 
+    abstract fun importazioneTemporaneaDao(): ImportazioneTemporaneaDao
+
     companion object {
         @Volatile
         private var INSTANCE: MusicDatabase? = null
@@ -74,6 +69,7 @@ abstract class MusicDatabase : RoomDatabase() {
                     "music_database"
                 )
                 .fallbackToDestructiveMigration()
+                .addMigrations(MIGRATION_14_15)
                 .build()
                 .also {
                     INSTANCE = it
@@ -85,6 +81,46 @@ abstract class MusicDatabase : RoomDatabase() {
             synchronized(this) {
                 INSTANCE?.close()
                 INSTANCE = null
+            }
+        }
+
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+
+                db.execSQL("""
+                    CREATE TABLE importazioni_temporanee_nuova (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        idWorker TEXT,
+                        origine TEXT NOT NULL,
+                        url TEXT,
+                        playlist INTEGER NOT NULL,
+                        inCorso INTEGER NOT NULL,
+                        errore TEXT,
+                        metadatiCanzoni TEXT NOT NULL,
+                        tipoAlbum TEXT NOT NULL,
+                        percorsoCopertina TEXT
+                    )
+                """)
+
+                db.execSQL("""
+                    INSERT INTO importazioni_temporanee_nuova (
+                        id, idWorker, origine, url, playlist,
+                        inCorso, errore, metadatiCanzoni,
+                        tipoAlbum, percorsoCopertina
+                    )
+                    SELECT
+                        id, idWorker, origine, url, playlist,
+                        inCorso, errore, metadatiCanzoni,
+                        tipoAlbum, percorsoCopertina
+                    FROM importazioni_temporanee
+                """)
+
+                db.execSQL("DROP TABLE importazioni_temporanee")
+
+                db.execSQL("""
+                    ALTER TABLE importazioni_temporanee_nuova
+                    RENAME TO importazioni_temporanee
+                """)
             }
         }
     }

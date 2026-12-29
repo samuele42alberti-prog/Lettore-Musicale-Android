@@ -48,6 +48,7 @@ fun FormImportazione(
     onAnnoChange: (String) -> Unit,
     onConferma: () -> Unit,
     onAnnulla: () -> Unit,
+    onCambiaCopertina: () -> Unit,
     errore: String?
 ) {
     if(!titolo.isEmpty()) {
@@ -68,6 +69,10 @@ fun FormImportazione(
                     .background(Color.Gray)
             )
         }
+    }
+
+    Button(onClick = onCambiaCopertina) {
+        Text("Cambia Copertina")
     }
 
     Text("Album")

@@ -5,6 +5,7 @@ data class MetadatiCanzone (
     val artista: String,
     val album: String?,
     val numeroTraccia: Int?,
+    val anno: Int?,
     val durata: Int,
     val percorsoFile: String
 )

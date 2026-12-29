@@ -2,6 +2,7 @@ package com.example.musicplayer.backup
 
 import android.content.Context
 import android.net.Uri
+import android.database.sqlite.SQLiteDatabase
 
 import com.example.musicplayer.database.MusicDatabase
 
@@ -43,6 +44,14 @@ object GestoreBackup {
                 database.openHelper.writableDatabase.execSQL(
                     "VACUUM INTO '$percorso'"
                 )
+
+                SQLiteDatabase.openDatabase(
+                    percorso,
+                    null,
+                    SQLiteDatabase.OPEN_READWRITE
+                ).use { databaseBackup ->
+                    databaseBackup.execSQL("DELETE FROM importazioni_temporanee")
+                }
 
                 coroutineContext.ensureActive()
 

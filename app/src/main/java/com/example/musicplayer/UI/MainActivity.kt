@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 
 import java.io.File
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
 
@@ -87,12 +88,13 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
             scope.launch {
                 val copiati = mutableListOf<File>()
                 viewModel.caricamentoImportazione.value = true
+                viewModel.idImportazione = UUID.randomUUID().toString()
 
                 try {
                     val metadati = withContext(Dispatchers.IO) {
                         val metadatiOriginali = leggiMetaDati(uri, context)
 
-                        val percorsoPrivato = copiaFileInPrivato(uri, context)
+                        val percorsoPrivato = copiaFileInPrivato(uri, context, viewModel.idImportazione)
 
                         copiati.add(File(context.filesDir, percorsoPrivato))
 
@@ -103,11 +105,15 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
 
                     viewModel.fileImportati.value += copiati
                     viewModel.impostaMetadatiFile(metadati)
+
+                    viewModel.salvaImportazioneTemporanea(viewModel.idImportazione, "Locale", null, null)
+
                     viewModel.importazioneInCorso.value = true
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     copiati.forEach { it.delete() }
+                    File(context.filesDir, "importazioni/${viewModel.idImportazione}").deleteRecursively()
                 } finally {
                     viewModel.caricamentoImportazione.value = false
                 }
@@ -129,12 +135,14 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
             scope.launch {
                 val copiati = mutableListOf<File>()
                 viewModel.caricamentoImportazione.value = true
+                viewModel.idImportazione = UUID.randomUUID().toString()
 
                 try {
                     val listaMetadati = withContext(Dispatchers.IO) {
                         trovaFileAudio(uri, context).mapIndexed { indice, canzone ->
                             val originali = leggiMetaDati(canzone.uri, context)
-                            val percorso = copiaFileInPrivato(canzone.uri, context)
+
+                            val percorso = copiaFileInPrivato(canzone.uri, context, viewModel.idImportazione)
                             copiati.add(File(context.filesDir, percorso))
 
                             originali.copy(
@@ -147,6 +155,9 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
                     viewModel.fileImportati.value += copiati
                     try {
                         viewModel.impostaMetadatiCartella(listaMetadati, uri, null)
+
+                        viewModel.salvaImportazioneTemporanea(viewModel.idImportazione, "Locale", null, null)
+
                         viewModel.importazioneInCorso.value = true
                     } catch (e: CancellationException) {
                         throw e
@@ -158,6 +169,7 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
                     throw e
                 } catch (e: Exception) {
                     copiati.forEach { it.delete() }
+                    File(context.filesDir, "importazioni/${viewModel.idImportazione}").deleteRecursively()
                 } finally {
                     viewModel.caricamentoImportazione.value = false
                 }
@@ -175,6 +187,14 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
             )
 
             viewModel.ripristinoBackup(uri)
+        }
+    }
+
+    val selettoreCopertina = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.cambiaCopertina(uri)
         }
     }
 
@@ -217,6 +237,7 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
                         viewModel.creaBackup(uri)
                     }
                 },
+                onImportaCopertina = { selettoreCopertina.launch(arrayOf("image/*")) },
                 onAvviaRipristino = {
                     selettoreBackup.launch(arrayOf("application/zip"))
                 }

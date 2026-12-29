@@ -16,36 +16,48 @@ fun leggiMetaDati(uri: android.net.Uri, context: android.content.Context): Metad
 
     retriever.setDataSource(context, uri)
 
-    val titolo = retriever.extractMetadata(
-        MediaMetadataRetriever.METADATA_KEY_TITLE
-    ) ?: "Titolo sconosciuto"
+    return try {
+        val titolo = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_TITLE
+        ) ?: "Titolo sconosciuto"
 
-    val artista = retriever.extractMetadata(
-        MediaMetadataRetriever.METADATA_KEY_ARTIST
-    ) ?: "Artista sconosciuto"
+        val artista = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_ARTIST
+        ) ?: "Artista sconosciuto"
 
-    val album = retriever.extractMetadata(
-        MediaMetadataRetriever.METADATA_KEY_ALBUM
-    )
+        val album = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_ALBUM
+        )
 
-    val numeroTraccia = retriever.extractMetadata(
-        MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER
-    )?.substringBefore("/")?.toIntOrNull()
+        val numeroTraccia = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER
+        )?.substringBefore("/")?.toIntOrNull()
 
-    val durata = retriever.extractMetadata(
-        MediaMetadataRetriever.METADATA_KEY_DURATION
-    )?.toIntOrNull() ?: 0
+        val annoString = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_DATE
+        )
 
-    retriever.release()
+        val anno = Regex("""\b(19|20)\d{2}\b""")
+                .find(annoString ?: "")
+                ?.value
+                ?.toIntOrNull()
 
-    return MetadatiCanzone(
-        titolo,
-        artista,
-        album,
-        numeroTraccia,
-        durata / 1000,
-        uri.toString()
-    )
+        val durata = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_DURATION
+        )?.toIntOrNull() ?: 0
+
+        MetadatiCanzone(
+            titolo,
+            artista,
+            album,
+            numeroTraccia,
+            anno,
+            durata / 1000,
+            uri.toString()
+        )
+    } finally {
+        retriever.release()
+    }
 }
 
 fun trovaFileAudio(
@@ -68,11 +80,11 @@ fun trovaFileAudio(
         ?: emptyList()
 }
 
-fun copiaFileInPrivato(uri: Uri, context: Context): String {
-    val cartella = File(context.filesDir, "musica")
+fun copiaFileInPrivato(uri: Uri, context: Context, idImportazione: String): String {
+    val cartella = File(context.filesDir, "importazioni/$idImportazione")
 
     if(!cartella.exists() && !cartella.mkdirs()) {
-        throw IllegalStateException("Impossibile creare la cartella musicale")
+        throw IllegalStateException("Impossibile creare la cartella importazione")
     }
 
     val nomeOriginale = context.contentResolver.query(
@@ -110,5 +122,5 @@ fun copiaFileInPrivato(uri: Uri, context: Context): String {
         throw e
     }
 
-    return "musica/$nomeFile"
+    return "importazioni/$idImportazione/$nomeFile"
 }

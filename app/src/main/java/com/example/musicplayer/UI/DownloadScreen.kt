@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,9 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun FormDownload(onScarica: (String, Boolean) -> Unit) {
+fun FormDownload(onScarica: (String) -> Unit) {
     var url by remember { mutableStateOf("") }
-    var playlist by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -34,16 +32,8 @@ fun FormDownload(onScarica: (String, Boolean) -> Unit) {
             modifier = Modifier.fillMaxWidth()
         )
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Scarica tutta la playlist")
-            Switch(
-                checked = playlist,
-                onCheckedChange = { playlist = it }
-            )
-        }
-
         Button(
-            onClick = { onScarica(url.trim(), playlist)},
+            onClick = { onScarica(url.trim()) },
             enabled = url.isNotBlank()
         ) {
             Text("Scarica")
