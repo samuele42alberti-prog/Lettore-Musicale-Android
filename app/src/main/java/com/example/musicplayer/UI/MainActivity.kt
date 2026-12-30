@@ -6,6 +6,7 @@ import android.provider.MediaStore
 import android.os.Environment
 import android.media.MediaMetadataRetriever
 import android.content.Intent
+import android.content.Context
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -61,6 +62,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+class OpenDocumentConScrittura : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent =
+        super.createIntent(context, input).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
+}
+
 @Composable
 fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
     val context = LocalContext.current
@@ -74,7 +83,7 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
     }
 
     val selettoreFile = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
+        OpenDocumentConScrittura()
     ) { uri ->
         if(uri != null)
         {
@@ -89,6 +98,11 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
                 val copiati = mutableListOf<File>()
                 viewModel.caricamentoImportazione.value = true
                 viewModel.idImportazione = UUID.randomUUID().toString()
+
+                val file: DocumentFile? = DocumentFile.fromSingleUri(
+                    context,
+                    uri
+                )
 
                 try {
                     val metadati = withContext(Dispatchers.IO) {
@@ -107,6 +121,9 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
                     viewModel.impostaMetadatiFile(metadati)
 
                     viewModel.salvaImportazioneTemporanea(viewModel.idImportazione, "Locale", null, null)
+
+                    viewModel.fileOriginali.value = listOfNotNull(file)
+                    viewModel.cartellaOriginale.value = null
 
                     viewModel.importazioneInCorso.value = true
                 } catch (e: CancellationException) {
@@ -138,8 +155,17 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
                 viewModel.idImportazione = UUID.randomUUID().toString()
 
                 try {
-                    val listaMetadati = withContext(Dispatchers.IO) {
-                        trovaFileAudio(uri, context).mapIndexed { indice, canzone ->
+                    val cartella: DocumentFile? = DocumentFile.fromTreeUri(
+                        context,
+                        uri
+                    )
+
+                    val (fileAudio, listaMetadati) = withContext(Dispatchers.IO) {
+
+                        val audio = trovaFileAudio(uri, context)
+
+                        val metadati = audio.mapIndexed { indice, canzone ->
+
                             val originali = leggiMetaDati(canzone.uri, context)
 
                             val percorso = copiaFileInPrivato(canzone.uri, context, viewModel.idImportazione)
@@ -150,14 +176,17 @@ fun MusicPlayerScreen(viewModel: MusicPlayerViewModel) {
                                 numeroTraccia = indice + 1
                             )
                         }
+                        audio to metadati
                     }
 
                     viewModel.fileImportati.value += copiati
+                    viewModel.fileOriginali.value = fileAudio
+                    viewModel.cartellaOriginale.value = cartella
+
                     try {
                         viewModel.impostaMetadatiCartella(listaMetadati, uri, null)
 
                         viewModel.salvaImportazioneTemporanea(viewModel.idImportazione, "Locale", null, null)
-
                         viewModel.importazioneInCorso.value = true
                     } catch (e: CancellationException) {
                         throw e

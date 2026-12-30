@@ -240,8 +240,6 @@ fun HomeScreen(
 
     BackHandler(enabled = viewModel.caricamentoImportazione.value) { }
 
-    BackHandler(enabled = viewModel.downloadInCorso.value) { }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -386,7 +384,13 @@ fun HomeScreen(
 
             if (!viewModel.downloadInCorso.value) {
                 FormDownload(
-                    onScarica = { url -> viewModel.scaricaAudio(url) }
+                    viewModel,
+                    onScarica = { url -> viewModel.scaricaAudio(url) },
+                    onIndietroSchermata = { 
+                        scope.launch {
+                            viewModel.tornaIndietroSchermata()
+                        }
+                    },
                 )
 
                 viewModel.erroreDownload.value?.let { errore ->
@@ -395,15 +399,8 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-            } else if (viewModel.downloadInCorso.value) {
-                DownloadScreen(
-                    percentuale = viewModel.percentualeDownload.value,
-                    playlist = viewModel.downloadPlaylist.value,
-                    videoCorrente = viewModel.videoPlaylistCorrente.value,
-                    videoTotale = viewModel.totaleVideoPlaylist.value,
-                    annullaDownload = { viewModel.annullaDownload() }
-                )
             }
+
             return
         }
 
@@ -537,6 +534,7 @@ fun HomeScreen(
                 ) {
 
                     if(!viewModel.importazioneInCorso.value && 
+                    !viewModel.downloadInCorso.value &&
                     !viewModel.backupInCorso.value &&
                     !viewModel.ripristinoInCorso.value
                     ) {
@@ -549,13 +547,13 @@ fun HomeScreen(
                         Button(
                             onClick = onImportaCanzone
                         ) {
-                            Text("Importa Singolo")
+                            Text("Importa File")
                         }
 
                         Button(
                             onClick = onImportaAlbum
                         ) {
-                            Text("Importa Album")
+                            Text("Importa Cartella")
                         }
 
                         Button(
@@ -577,6 +575,7 @@ fun HomeScreen(
 
                     if(viewModel.importazioneInCorso.value) {
                         FormImportazione(
+                            viewModel = viewModel,
                             titolo = viewModel.titoloCanzoneImportata.value,
                             album = viewModel.albumProposto.value,
                             artisti = viewModel.artistiTrovati.value,
@@ -611,6 +610,14 @@ fun HomeScreen(
                         RipristinoScreen(
                             percentuale = viewModel.percentualeRipristino.value,
                             annullaRipristino = { viewModel.annullaRipristino() }
+                        )
+                    } else if (viewModel.downloadInCorso.value) {
+                        DownloadScreen(
+                            percentuale = viewModel.percentualeDownload.value,
+                            playlist = viewModel.downloadPlaylist.value,
+                            videoCorrente = viewModel.videoPlaylistCorrente.value,
+                            videoTotale = viewModel.totaleVideoPlaylist.value,
+                            annullaDownload = { viewModel.annullaDownload() }
                         )
                     }
                 }

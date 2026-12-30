@@ -12,8 +12,13 @@ import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 import androidx.room.withTransaction
+import androidx.documentfile.provider.DocumentFile
+
+import android.util.Log
 
 class MusicRepository (
     private val database: MusicDatabase,
@@ -486,7 +491,10 @@ class MusicRepository (
         tipoAlbum: TipoAlbum,
         canzoni: List<MetadatiCanzone>,
         cartellaImportazione: File,
-        cartellaMusica: File
+        cartellaMusica: File,
+        eliminaOrigine: Boolean,
+        cartellaOriginale: DocumentFile?,
+        fileOriginali: List<DocumentFile?>
     ) {
         BloccoBackup.mutex.withLock {
             val filesDir = cartellaMusica.parentFile
@@ -581,6 +589,26 @@ class MusicRepository (
 
                 throw e
             }
+
+            if (eliminaOrigine) {
+                try {
+                    eliminaOrigineFile(cartellaOriginale, fileOriginali)
+                } catch(e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("Importazione", "Eliminazione originali fallita", e)
+                }
+            }
+        }
+    }
+
+    private suspend fun eliminaOrigineFile(cartella: DocumentFile?, files: List<DocumentFile?>): Unit = withContext(Dispatchers.IO) {
+        files.forEach{ file ->
+            file?.delete()
+        }
+            
+        if (cartella != null && cartella.listFiles().isEmpty()) {
+            cartella.delete()
         }
     }
 

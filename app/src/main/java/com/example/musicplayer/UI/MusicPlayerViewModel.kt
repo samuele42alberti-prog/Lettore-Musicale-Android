@@ -179,6 +179,10 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     //IMPORTAZIONE ALBUM
     var idImportazione = UUID.randomUUID().toString()
 
+    val fileOriginali = mutableStateOf<List<DocumentFile?>>(emptyList())
+    val cartellaOriginale = mutableStateOf<DocumentFile?>(null)
+    var eliminaOrigine = mutableStateOf(false)
+
     val fileImportati = mutableStateOf<List<File>>(emptyList())
     var importazioneInCorso = mutableStateOf(false)
     var listaMetadati = mutableStateOf<List<MetadatiCanzone>>(emptyList())
@@ -873,6 +877,8 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         if(downloadInCorso.value || backupInCorso.value ||
             ripristinoInCorso.value || importazioneInCorso.value) return
 
+        stackSchermate.remove(SchermataSecondaria.DOWNLOAD)
+
         viewModelScope.launch {
             val app = getApplication<Application>()
 
@@ -1353,7 +1359,10 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
                 albumAperti.removeAt(albumAperti.lastIndex)
                 albumCliccato.value = null
                 artistiAlbumCliccato.value = emptyList()
-                annullaModificaAlbum()
+
+                if (albumInModifica.value == true) {
+                    annullaModificaAlbum()
+                }
             } else if (stackSchermate.lastOrNull() == SchermataSecondaria.ARTISTA && artistiAperti.isNotEmpty()) {
                 artistiAperti.removeAt(artistiAperti.lastIndex)
                 artistaCliccato.value = null
@@ -1877,6 +1886,12 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
 
                 fileImportati.value += File(context.filesDir, percorsi.second)
             }
+
+            copertinaOriginaleImportata.value?.let { 
+                DocumentFile.fromSingleUri(context, it)?.let { file ->
+                    fileOriginali.value += file
+                }
+            }
         } else if (copertina != null) {
             val nome = "importazioni/$idImportazione/${UUID.randomUUID()}.jpg"
             val destinazione = File(context.filesDir, nome)
@@ -1916,7 +1931,11 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
         albumProposto.value = albumPiuFrequente ?: ""
         ricercaArtista.value = artistaPiuFrequente ?: ""
         titoloCanzoneImportata.value = ""
-        tipoAlbum.value = TipoAlbum.ALBUM
+        if (metadati.size > 1) {
+            tipoAlbum.value = TipoAlbum.ALBUM
+        } else {
+            tipoAlbum.value = TipoAlbum.SINGOLO
+        }
         annoUscita.value = annoPiuFrequente?.toString() ?: ""
         aggiornaRicercaArtista(ricercaArtista.value)
     }
@@ -1953,19 +1972,24 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
 
             val anno = annoUscita.value.toIntOrNull()
 
-            if(albumProposto.value.isBlank()) {
+            if (albumProposto.value.isBlank()) {
                 erroreImportazione.value = "Inserisci un titolo per l'album/singolo"
                 return@launch
             }
 
-            if(artistiSelezionati.value.isEmpty()) {
+            if (artistiSelezionati.value.isEmpty()) {
                 erroreImportazione.value = "Inserisci almeno un artista"
                 return@launch
             }
             val artistiId = artistiSelezionati.value.map { it.id }
 
-            if(anno == null) {
+            if (anno == null) {
                 erroreImportazione.value = "Inserisci l'anno di uscita"
+                return@launch
+            }
+
+            if (listaMetadati.value.isEmpty()) {
+                erroreImportazione.value = "Non sono state trovate canzoni"
                 return@launch
             }
 
@@ -1980,6 +2004,8 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
             }
 
             try {
+                caricamentoImportazione.value = true
+                
                 repository.importaAlbum(
                     albumProposto.value, 
                     artistiId, 
@@ -1995,7 +2021,10 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
                     cartellaMusica = File(
                         getApplication<Application>().filesDir,
                         "musica"
-                    )
+                    ),
+                    eliminaOrigine.value,
+                    cartellaOriginale.value,
+                    fileOriginali.value
                 )
 
                 repository.eliminaImportazioneTemporanea()
@@ -2014,6 +2043,8 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
                 throw e
             } catch (e: Exception) {
                 erroreImportazione.value = "Errore durante l'importazione: ${e.message}"
+            } finally {
+                caricamentoImportazione.value = false
             }
         }
     }
@@ -2036,6 +2067,9 @@ class MusicPlayerViewModel(application: Application): AndroidViewModel(applicati
     }
 
     fun pulisciDatiImportazione() {
+        cartellaOriginale.value = null
+        fileOriginali.value = emptyList()
+        eliminaOrigine.value = false
         albumProposto.value = ""
         ricercaArtista.value = ""
         artistiSelezionati.value = emptyList()

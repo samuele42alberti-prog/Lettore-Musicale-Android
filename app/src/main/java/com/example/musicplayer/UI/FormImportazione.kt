@@ -3,9 +3,9 @@ package com.example.musicplayer.UI
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
@@ -13,10 +13,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Switch
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.*
 
 import android.net.Uri
 
@@ -28,6 +30,7 @@ import com.example.musicplayer.model.Artista
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FormImportazione(
+    viewModel: MusicPlayerViewModel,
     titolo: String,
     album: String,
     artisti: List<Artista>,
@@ -52,23 +55,23 @@ fun FormImportazione(
     errore: String?
 ) {
     if(!titolo.isEmpty()) {
-        Text("Importazione canzone - ${titolo}")
+        Text("Importazione file")
     } else {
-        Text("Importazione album")
+        Text("Importazione cartella")
+    }
 
-        if(copertina != null) {
-            AsyncImage(
-                model = Uri.parse(copertina),
-                contentDescription = "copertina album",
-                modifier = Modifier.size(100.dp)
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(100.dp)
-                    .background(Color.Gray)
-            )
-        }
+    if(copertina != null) {
+        AsyncImage(
+            model = Uri.parse(copertina),
+            contentDescription = "copertina",
+            modifier = Modifier.size(100.dp)
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(100.dp)
+                .background(Color.Gray)
+        )
     }
 
     Button(onClick = onCambiaCopertina) {
@@ -111,6 +114,7 @@ fun FormImportazione(
         modifier = Modifier.width(200.dp)
     )
 
+    /*
     Text("Generi")
 
     FlowRow(
@@ -143,6 +147,25 @@ fun FormImportazione(
 
     Button(onClick = { onNuovoGenere(nuovoGenere) }) {
         Text("Aggiungi")
+    }
+    */
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    if (viewModel.fileOriginali.value.isNotEmpty()) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Elimina i file originali dalla memoria del telefono",
+                fontSize = 12.sp
+            )
+
+            Switch(
+                checked = viewModel.eliminaOrigine.value,
+                onCheckedChange = { viewModel.eliminaOrigine.value = it }
+            )
+        }
     }
 
     if(errore != null) {
